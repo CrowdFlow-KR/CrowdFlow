@@ -18,3 +18,8 @@ tfplan
 
 # Lambda packages built by Terraform
 .build/
+
+# Java / Maven
+target/
+*.iml
+.idea/
