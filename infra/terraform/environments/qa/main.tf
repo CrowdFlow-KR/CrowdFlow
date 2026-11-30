@@ -1,5 +1,5 @@
 locals {
-  name = "crowdflow-dev"
+  name = "crowdflow-qa"
 }
 
 module "network" {

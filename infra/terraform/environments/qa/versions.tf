@@ -17,7 +17,7 @@ provider "aws" {
   default_tags {
     tags = {
       Project     = "CrowdFlow"
-      Environment = "dev"
+      Environment = "qa"
       ManagedBy   = "terraform"
     }
   }

@@ -6,7 +6,7 @@
 services:
   terraform:
     image: hashicorp/terraform:1.9.8
-    working_dir: /workspace/environments/${TF_ENV:-dev}
+    working_dir: /workspace/environments/${TF_ENV:-qa}
     volumes:
       - .:/workspace
     env_file:
