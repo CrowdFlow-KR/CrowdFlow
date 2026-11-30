@@ -1,5 +1,6 @@
 variable "name" {
-  type = string
+  description = "Instance name, following crowdflow-<env>-<service>"
+  type        = string
 }
 
 variable "vpc_id" {
@@ -31,13 +32,28 @@ variable "volume_size" {
   default = 20
 }
 
-variable "ssh_allowed_cidrs" {
-  type    = list(string)
-  default = ["0.0.0.0/0"]
+variable "ingress_rules" {
+  description = "TCP ingress rules keyed by description. Set either cidr or source_security_group_id."
+  type = map(object({
+    port                     = number
+    cidr                     = optional(string)
+    source_security_group_id = optional(string)
+  }))
+  default = {}
 }
 
-variable "app_ports" {
-  description = "Extra ports open to the public"
-  type        = list(number)
-  default     = []
+variable "app_image" {
+  description = "Container image of the app placed behind the Nginx reverse proxy"
+  type        = string
+}
+
+variable "app_args" {
+  description = "Arguments passed to the app container"
+  type        = string
+  default     = ""
+}
+
+variable "app_port" {
+  description = "Port the app container listens on inside the Docker network"
+  type        = number
 }
