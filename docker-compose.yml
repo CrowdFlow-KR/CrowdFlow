@@ -42,7 +42,9 @@ services:
       retries: 10
 
   auth:
-    build: ./services/auth
+    build:
+      context: ./services
+      dockerfile: auth/Dockerfile
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/auth
       DB_USER: crowdflow
@@ -56,7 +58,9 @@ services:
         condition: service_healthy
 
   venue:
-    build: ./services/venue
+    build:
+      context: ./services
+      dockerfile: venue/Dockerfile
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/venue
       DB_USER: crowdflow
