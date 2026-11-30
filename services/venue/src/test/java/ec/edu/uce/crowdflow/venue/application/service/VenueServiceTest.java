@@ -90,6 +90,46 @@ class VenueServiceTest {
     }
 
     @Test
+    void addExitStoresItAndRecordsEvent() {
+        Venue venue = service.createVenue("Campus UCE", null, 500);
+        Zone zone = service.addZone(venue.id(), "North", 300, 80);
+
+        Exit exit = service.addExit(venue.id(), zone.id(), "Gate A", 180);
+
+        assertThat(service.listExits(venue.id())).containsExactly(exit);
+        assertThat(outbox).last().satisfies(event -> {
+            assertThat(event.type()).isEqualTo(Type.EXIT_ADDED);
+            assertThat(event.data()).containsEntry("zoneId", zone.id().toString()).containsEntry("widthCm", 180);
+        });
+    }
+
+    @Test
+    void queriesReturnZonesOfTheVenue() {
+        Venue venue = service.createVenue("Campus UCE", null, 500);
+        Zone zone = service.addZone(venue.id(), "North", 300, 80);
+
+        assertThat(service.listZones(venue.id())).containsExactly(zone);
+        assertThat(service.getZone(venue.id(), zone.id())).isEqualTo(zone);
+        assertThat(service.getVenue(venue.id())).isEqualTo(venue);
+        assertThatThrownBy(() -> service.getZone(venue.id(), UUID.randomUUID()))
+                .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    void zonesCanFillTheVenueExactly() {
+        Venue venue = service.createVenue("Campus UCE", null, 500);
+        service.addZone(venue.id(), "North", 300, 80);
+
+        assertThat(service.addZone(venue.id(), "South", 200, 80).capacity()).isEqualTo(200);
+    }
+
+    @Test
+    void deletingUnknownVenueRecordsNoEvent() {
+        assertThatThrownBy(() -> service.deleteVenue(UUID.randomUUID())).isInstanceOf(NotFoundException.class);
+        assertThat(outbox).isEmpty();
+    }
+
+    @Test
     void unknownVenueIsNotFound() {
         assertThatThrownBy(() -> service.getVenue(UUID.randomUUID())).isInstanceOf(NotFoundException.class);
     }

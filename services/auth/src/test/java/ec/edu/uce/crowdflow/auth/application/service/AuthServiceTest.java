@@ -86,6 +86,30 @@ class AuthServiceTest {
                 .isInstanceOf(InvalidCredentialsException.class);
     }
 
+    @Test
+    void rejectsMissingPassword() {
+        assertThatThrownBy(() -> service.register(command("ana@uce.edu.ec", null)))
+                .isInstanceOf(WeakPasswordException.class);
+    }
+
+    @Test
+    void inactiveUserCannotLogIn() {
+        User user = service.register(command("ana@uce.edu.ec", "secret-123"));
+        users.save(new User(user.id(), user.email(), user.passwordHash(), user.fullName(), user.roles(), false,
+                user.createdAt()));
+
+        assertThatThrownBy(() -> service.authenticate("ana@uce.edu.ec", "secret-123"))
+                .isInstanceOf(InvalidCredentialsException.class);
+    }
+
+    @Test
+    void loginEmailIsCaseInsensitive() {
+        service.register(command("ana@uce.edu.ec", "secret-123"));
+
+        assertThat(service.authenticate("  ANA@uce.edu.ec", "secret-123").value())
+                .isEqualTo("token-for-ana@uce.edu.ec");
+    }
+
     private static RegisterUserCommand command(String email, String password) {
         return new RegisterUserCommand(email, password, "Ana Torres", Set.of(Role.OPERATOR));
     }

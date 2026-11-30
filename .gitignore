@@ -26,3 +26,7 @@ target/
 
 # Terraform credentials per Learner Lab account
 infra/terraform/accounts/*.env
+
+# Test reports (uploaded as CI artifacts)
+tests/load/results/
+tests/e2e/results/

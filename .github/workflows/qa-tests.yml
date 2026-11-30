@@ -1,0 +1,93 @@
+# End-to-end (Newman) and load (k6) tests against the full stack started with docker compose:
+# auth, venue, PostgreSQL, Kafka and n8n. Runs on every pull request, so each promotion
+# (feature -> dev -> qa -> main) is checked with the four kinds of tests.
+name: E2E and load tests
+
+on:
+  pull_request:
+    branches: [dev, qa, main]
+  workflow_dispatch:
+
+concurrency:
+  group: qa-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-and-load:
+    name: E2E (Newman) and load (k6)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # Throwaway secrets for this run only: nothing to store in GitHub.
+      - name: Create .env
+        run: |
+          admin_password="$(openssl rand -hex 16)"
+          echo "::add-mask::$admin_password"
+          {
+            echo "POSTGRES_PASSWORD=crowdflow"
+            echo "ADMIN_EMAIL=admin@crowdflow.local"
+            echo "ADMIN_PASSWORD=$admin_password"
+            echo "N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)"
+          } > .env
+          echo "ADMIN_PASSWORD=$admin_password" >> "$GITHUB_ENV"
+          mkdir -p tests/e2e/results tests/load/results
+          chmod 777 tests/e2e/results tests/load/results # the k6 image does not run as root
+
+      - name: Start the stack
+        run: docker compose up -d --build --wait --wait-timeout 300
+
+      - name: E2E tests (Newman)
+        run: |
+          docker run --rm --network host -v "$PWD/tests/e2e:/etc/newman" postman/newman:6.1.3-alpine \
+            run CrowdFlow.postman_collection.json -e CrowdFlow-Local.postman_environment.json \
+            --env-var "adminPassword=$ADMIN_PASSWORD" \
+            --reporters cli,junit --reporter-junit-export results/newman.xml
+
+      - name: Load test, venue reads (k6)
+        run: |
+          docker run --rm --network host -v "$PWD/tests/load:/scripts" -e ADMIN_PASSWORD \
+            grafana/k6:2.4.0 run --no-color --summary-export=/scripts/results/venue-read.json /scripts/venue-read.js
+
+      - name: Load test, login (k6)
+        run: |
+          docker run --rm --network host -v "$PWD/tests/load:/scripts" -e ADMIN_PASSWORD \
+            grafana/k6:2.4.0 run --no-color --summary-export=/scripts/results/auth-login.json /scripts/auth-login.js
+
+      - name: Load test summary
+        if: always()
+        run: |
+          {
+            echo "### Load tests"
+            echo "| Script | Requests | Errors | p(95) |"
+            echo "|---|---|---|---|"
+            for f in tests/load/results/*.json; do
+              [ -f "$f" ] || continue
+              jq -r --arg name "$(basename "$f" .json)" \
+                '"| \($name) | \(.metrics.http_reqs.count) | \(.metrics.http_req_failed.value * 100 | floor)% | \(.metrics.http_req_duration["p(95)"] | floor) ms |"' "$f"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Service logs
+        if: failure()
+        run: docker compose logs --no-color > compose.log && tail -n 300 compose.log
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-test-reports
+          path: |
+            tests/e2e/results/
+            tests/load/results/
+            compose.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
