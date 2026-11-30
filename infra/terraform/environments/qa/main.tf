@@ -170,3 +170,16 @@ module "api_gateway" {
     }
   }
 }
+
+# ---------------------------------------------------------------------------
+# Container registry: one ECR repository per microservice
+# ---------------------------------------------------------------------------
+module "ecr" {
+  source = "../../modules/ecr"
+
+  prefix = "crowdflow"
+  services = [
+    "auth", "venue", "camera", "detection", "density", "data-collector", "analytics",
+    "prediction", "evacuation", "alert", "notification", "report", "assistant",
+  ]
+}
