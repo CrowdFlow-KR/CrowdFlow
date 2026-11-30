@@ -27,3 +27,7 @@ output "ssh_via_bastion" {
   description = "Run with the lab key loaded in ssh-agent (ssh-add labsuser.pem)"
   value       = "ssh -A -J ubuntu@${module.bastion.public_ip} ubuntu@${module.web.private_ip}"
 }
+
+output "ecr_repository_urls" {
+  value = module.ecr.repository_urls
+}
