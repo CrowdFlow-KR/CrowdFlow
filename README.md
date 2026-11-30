@@ -69,9 +69,12 @@ In Git Bash on Windows, set `MSYS_NO_PATHCONV=1` before `docker run` commands.
 
 | Branch | Environment | On pull request |
 |---|---|---|
-| `dev` | local docker compose | `ci.yml`: unit + functional tests, coverage, Terraform fmt/validate |
-| `qa` | AWS QA | `ci.yml` + `qa-tests.yml`: full stack with e2e (Newman) and load (k6) tests |
-| `main` | AWS Prod | same as `qa` |
+| `dev` | local docker compose | all checks below |
+| `qa` | AWS QA | all checks below |
+| `main` | AWS Prod | all checks below |
+
+Every pull request runs `ci.yml` (unit + functional tests, coverage, Terraform fmt/validate, only for
+the parts that changed) and `qa-tests.yml` (full stack with e2e tests in Newman and load tests in k6).
 
 Work goes `feature/CF-<ticket>-<name>` → `dev` → `qa` → `main`, always through pull requests.
 `release.yml` builds the images and pushes them to ECR; it is started by hand because the

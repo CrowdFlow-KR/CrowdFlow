@@ -1,10 +1,11 @@
 # End-to-end (Newman) and load (k6) tests against the full stack started with docker compose:
-# auth, venue, PostgreSQL, Kafka and n8n. Runs on pull requests to qa and main.
-name: QA tests
+# auth, venue, PostgreSQL, Kafka and n8n. Runs on every pull request, so each promotion
+# (feature -> dev -> qa -> main) is checked with the four kinds of tests.
+name: E2E and load tests
 
 on:
   pull_request:
-    branches: [qa, main]
+    branches: [dev, qa, main]
   workflow_dispatch:
 
 concurrency:
