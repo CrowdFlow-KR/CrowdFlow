@@ -1,0 +1,63 @@
+# Builds the service images and pushes them to ECR, tagged with the commit SHA.
+# Manual on purpose: AWS Academy Learner Lab credentials expire every ~4 hours.
+#
+# Before running: in Settings > Environments > qa (or prod), set the secrets
+# AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN with the values from
+# "AWS Details" of the Learner Lab account that holds the ECR repositories.
+# Then: Actions > Release > Run workflow, on the qa or main branch.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      services:
+        description: Services to release (JSON list)
+        default: '["auth", "venue"]'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: ${{ matrix.service }} image
+    if: github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: ${{ github.ref_name == 'main' && 'prod' || 'qa' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(inputs.services) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: us-east-1
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      - uses: docker/setup-buildx-action@v3
+
+      # ECR tags are immutable (infra/terraform/modules/ecr), so each commit gets its own tag.
+      - uses: docker/build-push-action@v6
+        with:
+          context: services
+          file: services/${{ matrix.service }}/Dockerfile
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/crowdflow/${{ matrix.service }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            ec.edu.uce.crowdflow.service=${{ matrix.service }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: Summary
+        run: |
+          echo "Pushed \`${{ steps.ecr.outputs.registry }}/crowdflow/${{ matrix.service }}:${{ github.sha }}\`" \
+            >> "$GITHUB_STEP_SUMMARY"
