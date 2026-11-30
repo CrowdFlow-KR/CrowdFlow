@@ -1,30 +1,30 @@
-locals {
-  name = "crowdflow-qa"
-}
-
 # Learner Lab does not allow creating IAM roles: reuse the lab role.
 data "aws_iam_role" "lab" {
   name = "LabRole"
 }
 
+data "aws_caller_identity" "current" {}
+
 # ---------------------------------------------------------------------------
-# Hub-and-Spoke: hub = shared services (bastion), spoke = QA workloads
+# Hub-and-Spoke inside the account: hub = bastion, spoke = QA workloads.
+# The Transit Gateway cannot join different Learner Lab accounts; those talk over
+# HTTPS through each account's API Gateway.
 # ---------------------------------------------------------------------------
 module "hub_network" {
   source   = "../../modules/network"
-  name     = "crowdflow-hub"
-  vpc_cidr = var.hub_vpc_cidr
+  name     = "${local.name}-hub"
+  vpc_cidr = local.account.hub_cidr
 }
 
 module "qa_network" {
   source   = "../../modules/network"
   name     = local.name
-  vpc_cidr = var.qa_vpc_cidr
+  vpc_cidr = local.account.spoke_cidr
 }
 
 module "transit_gateway" {
   source = "../../modules/transit-gateway"
-  name   = "crowdflow"
+  name   = local.name
 
   vpcs = {
     hub = {
@@ -48,7 +48,7 @@ module "transit_gateway" {
 module "bastion" {
   source = "../../modules/bastion"
 
-  name              = "crowdflow-hub"
+  name              = "${local.name}-hub"
   vpc_id            = module.hub_network.vpc_id
   subnet_id         = module.hub_network.public_subnet_ids[0]
   key_name          = var.key_name
@@ -106,7 +106,7 @@ module "web" {
     }
     "SSH only from the hub (bastion)" = {
       port = 22
-      cidr = var.hub_vpc_cidr
+      cidr = local.account.hub_cidr
     }
   }
 }

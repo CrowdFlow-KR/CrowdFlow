@@ -1,8 +1,5 @@
-# Terraform in Docker. Usage (from infra/terraform):
-#   docker compose run --rm terraform init
-#   docker compose run --rm terraform plan
-#   docker compose run --rm terraform apply
-# Another environment: TF_ENV=prod docker compose run --rm terraform plan
+# Terraform in Docker. Use ./tf.sh <account> <command> (see README.md): it picks the
+# environment folder, the account credentials file and the Terraform workspace.
 services:
   terraform:
     image: hashicorp/terraform:1.9.8
@@ -10,4 +7,12 @@ services:
     volumes:
       - .:/workspace
     env_file:
-      - .env
+      # Legacy single-account .env is only kept to destroy the first QA stack.
+      - ${TF_ACCOUNT_ENV:-.env}
+
+  # Only for "./tf.sh <account> whoami": shows which AWS account the credentials belong to.
+  aws:
+    image: amazon/aws-cli:2.17.0
+    env_file:
+      - ${TF_ACCOUNT_ENV:-.env}
+    profiles: ["tools"]

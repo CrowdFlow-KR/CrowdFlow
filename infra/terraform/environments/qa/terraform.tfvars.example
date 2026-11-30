@@ -1,6 +1,5 @@
+# Optional overrides. Per-account values (CIDRs, lab number) live in accounts.tf.
 region               = "us-east-1"
-hub_vpc_cidr         = "10.0.0.0/16"
-qa_vpc_cidr          = "10.1.0.0/16"
 instance_type        = "t3.micro"
 key_name             = "vockey"
 iam_instance_profile = "LabInstanceProfile"
