@@ -1,0 +1,13 @@
+# Terraform in Docker. Usage (from infra/terraform):
+#   docker compose run --rm terraform init
+#   docker compose run --rm terraform plan
+#   docker compose run --rm terraform apply
+# Another environment: TF_ENV=prod docker compose run --rm terraform plan
+services:
+  terraform:
+    image: hashicorp/terraform:1.9.8
+    working_dir: /workspace/environments/${TF_ENV:-qa}
+    volumes:
+      - .:/workspace
+    env_file:
+      - .env
