@@ -15,7 +15,7 @@ data "aws_ami" "ubuntu" {
 
 resource "aws_security_group" "this" {
   name        = "${var.name}-sg"
-  description = "SSH, HTTP, HTTPS y puertos de la app"
+  description = "SSH, HTTP, HTTPS and app ports"
   vpc_id      = var.vpc_id
 
   ingress {

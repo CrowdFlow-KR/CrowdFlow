@@ -19,7 +19,7 @@ variable "iam_instance_profile" {
 }
 
 variable "ssh_allowed_cidrs" {
-  description = "IPs que pueden entrar por SSH. Mejor solo la tuya, p. ej. [\"x.x.x.x/32\"]"
+  description = "CIDRs allowed to SSH in. Prefer only yours, e.g. [\"x.x.x.x/32\"]"
   type        = list(string)
   default     = ["0.0.0.0/0"]
 }

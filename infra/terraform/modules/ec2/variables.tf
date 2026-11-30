@@ -16,12 +16,12 @@ variable "instance_type" {
 }
 
 variable "key_name" {
-  description = "Key pair existente en AWS (en Learner Lab: vockey)"
+  description = "Existing AWS key pair (in Learner Lab: vockey)"
   type        = string
 }
 
 variable "iam_instance_profile" {
-  description = "Instance profile (en Learner Lab: LabInstanceProfile). null = ninguno"
+  description = "Instance profile (in Learner Lab: LabInstanceProfile). null = none"
   type        = string
   default     = null
 }
@@ -37,7 +37,7 @@ variable "ssh_allowed_cidrs" {
 }
 
 variable "app_ports" {
-  description = "Puertos extra abiertos al publico"
+  description = "Extra ports open to the public"
   type        = list(number)
   default     = []
 }

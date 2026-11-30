@@ -1,5 +1,5 @@
 variable "name" {
-  description = "Prefijo para los nombres de los recursos"
+  description = "Prefix for resource names"
   type        = string
 }
 

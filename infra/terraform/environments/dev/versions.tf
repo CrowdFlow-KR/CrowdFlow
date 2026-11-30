@@ -8,7 +8,7 @@ terraform {
     }
   }
 
-  # Estado local por ahora. Para compartirlo con el equipo, pasar a un backend S3 (bootstrap/).
+  # Local state for now. To share it with the team, move to an S3 backend (bootstrap/).
 }
 
 provider "aws" {

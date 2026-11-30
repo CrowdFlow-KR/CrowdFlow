@@ -1,5 +1,5 @@
 #!/bin/bash
-# Instala Docker Engine + Compose plugin en Ubuntu 24.04 al primer arranque
+# Installs Docker Engine + Compose plugin on Ubuntu 24.04 at first boot
 set -euxo pipefail
 
 apt-get update -y
