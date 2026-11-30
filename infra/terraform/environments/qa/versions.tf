@@ -12,16 +12,21 @@ terraform {
     }
   }
 
-  # Local state for now. To share it with the team, move to an S3 backend (bootstrap/).
+  # Local state, one file per workspace (terraform.tfstate.d/<account>). S3 backend: CF-72.
 }
 
 provider "aws" {
   region = var.region
 
+  # Refuses to run if the pasted credentials belong to another lab account.
+  allowed_account_ids = terraform.workspace == "default" ? null : [var.aws_account_id]
+
   default_tags {
     tags = {
       Project     = "CrowdFlow"
       Environment = "qa"
+      Account     = terraform.workspace
+      LearnerLab  = local.account.lab
       ManagedBy   = "terraform"
     }
   }

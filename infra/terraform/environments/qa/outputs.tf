@@ -24,8 +24,16 @@ output "web_private_ip" {
 }
 
 output "ssh_via_bastion" {
-  description = "Run with the lab key loaded in ssh-agent (ssh-add labsuser.pem)"
-  value       = "ssh -A -J ubuntu@${module.bastion.public_ip} ubuntu@${module.web.private_ip}"
+  description = "Run from the folder that holds this lab's labsuser.pem (Git Bash or PowerShell)"
+  value       = "ssh -i labsuser.pem -o ProxyCommand=\"ssh -i labsuser.pem -W %h:%p ubuntu@${module.bastion.public_ip}\" ubuntu@${module.web.private_ip}"
+}
+
+output "account" {
+  value = {
+    workspace      = terraform.workspace
+    learner_lab    = local.account.lab
+    aws_account_id = data.aws_caller_identity.current.account_id
+  }
 }
 
 output "ecr_repository_urls" {

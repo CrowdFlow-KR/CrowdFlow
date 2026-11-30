@@ -3,16 +3,10 @@ variable "region" {
   default = "us-east-1"
 }
 
-variable "hub_vpc_cidr" {
-  description = "Hub VPC (shared services, bastion)"
+variable "aws_account_id" {
+  description = "12-digit AWS account ID the credentials must belong to. Set as TF_VAR_aws_account_id in accounts/<account>.env"
   type        = string
-  default     = "10.0.0.0/16"
-}
-
-variable "qa_vpc_cidr" {
-  description = "QA spoke VPC"
-  type        = string
-  default     = "10.1.0.0/16"
+  default     = ""
 }
 
 variable "instance_type" {
