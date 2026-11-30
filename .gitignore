@@ -15,3 +15,6 @@ override.tf.json
 *.pem
 tfplan
 *.tfplan
+
+# Lambda packages built by Terraform
+.build/

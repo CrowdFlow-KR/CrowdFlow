@@ -15,52 +15,31 @@ data "aws_ami" "ubuntu" {
 
 resource "aws_security_group" "this" {
   name        = "${var.name}-sg"
-  description = "SSH, HTTP, HTTPS and app ports"
+  description = "Ingress for ${var.name}"
   vpc_id      = var.vpc_id
 
-  ingress {
-    description = "SSH"
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = var.ssh_allowed_cidrs
-  }
-
-  ingress {
-    description = "HTTP"
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  ingress {
-    description = "HTTPS"
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  dynamic "ingress" {
-    for_each = var.app_ports
-    content {
-      description = "App ${ingress.value}"
-      from_port   = ingress.value
-      to_port     = ingress.value
-      protocol    = "tcp"
-      cidr_blocks = ["0.0.0.0/0"]
-    }
-  }
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
   tags = { Name = "${var.name}-sg" }
+}
+
+# Ingress rules are keyed by name so the keys are known at plan time
+# even when the source security group is created in the same apply.
+resource "aws_vpc_security_group_ingress_rule" "this" {
+  for_each = var.ingress_rules
+
+  security_group_id            = aws_security_group.this.id
+  description                  = each.key
+  ip_protocol                  = "tcp"
+  from_port                    = each.value.port
+  to_port                      = each.value.port
+  cidr_ipv4                    = each.value.cidr
+  referenced_security_group_id = each.value.source_security_group_id
+}
+
+resource "aws_vpc_security_group_egress_rule" "all" {
+  security_group_id = aws_security_group.this.id
+  description       = "Outbound for Docker image pulls and package updates"
+  ip_protocol       = "-1"
+  cidr_ipv4         = "0.0.0.0/0"
 }
 
 resource "aws_instance" "this" {
@@ -70,12 +49,23 @@ resource "aws_instance" "this" {
   vpc_security_group_ids = [aws_security_group.this.id]
   key_name               = var.key_name
   iam_instance_profile   = var.iam_instance_profile
-  user_data              = file("${path.module}/user_data.sh")
+
+  user_data = templatefile("${path.module}/templates/user_data.sh.tftpl", {
+    app_image = var.app_image
+    app_args  = var.app_args
+    app_port  = var.app_port
+  })
+  user_data_replace_on_change = true
+
+  metadata_options {
+    http_tokens = "required" # IMDSv2 only
+  }
 
   root_block_device {
     volume_size = var.volume_size
     volume_type = "gp3"
+    encrypted   = true
   }
 
-  tags = { Name = "${var.name}-ec2" }
+  tags = { Name = var.name }
 }
