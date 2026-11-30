@@ -16,7 +16,7 @@ import org.springframework.security.web.SecurityFilterChain;
 /** Validates tokens issued by the auth service using its public JWKS (no call to auth per request). */
 @Configuration
 @EnableMethodSecurity
-class SecurityConfig {
+public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
