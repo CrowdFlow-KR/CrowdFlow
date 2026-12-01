@@ -121,7 +121,7 @@ Supabase (first chosen as the PaaS of requirement 6) to RDS PostgreSQL. How requ
 is met is still to be confirmed with the engineer; Elastic Beanstalk (n8n) is the candidate.
 
 **Kafka in the Learner Lab.** The lab denies every Amazon MSK call, so QA runs the same
-`apache/kafka` image as docker compose as a single-broker ECS service, found through Cloud Map DNS.
+`apache/kafka` image as docker compose as a single-broker ECS service behind an internal Network Load Balancer (Cloud Map is also blocked).
 Its storage is ephemeral; nothing is lost on a restart because venue keeps each event in its outbox
 (ADR-2) and topics are created again on first use.
 

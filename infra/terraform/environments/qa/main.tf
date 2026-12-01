@@ -251,6 +251,7 @@ module "kafka" {
   name                       = local.name
   vpc_id                     = module.qa_network.vpc_id
   subnet_ids                 = module.qa_network.public_subnet_ids
+  lb_subnet_ids              = module.qa_network.private_subnet_ids
   cluster_arn                = module.ecs.cluster_arn
   execution_role_arn         = data.aws_iam_role.lab.arn
   region                     = var.region

@@ -1,14 +1,14 @@
 # Kafka (KRaft, single broker) as an ECS Fargate service. Amazon MSK is not allowed in the
 # Learner Lab (AccessDenied), so the broker runs in a container, as in docker compose.
-# Services find it through a private DNS name (Cloud Map): kafka.<name>.local:9092.
+# Services reach it through an internal Network Load Balancer, whose DNS name is stable and is
+# also the address the broker advertises (Cloud Map is not allowed in the Learner Lab).
 #
 # Storage is the task's ephemeral disk: a restart loses the topics' contents. That is acceptable
 # in QA because venue keeps every event in its outbox table (ADR-2) and topics are created again
 # on first use. Prod should use MSK where it is allowed.
 
 locals {
-  namespace = "${var.name}.local"
-  host      = "kafka.${local.namespace}"
+  host = aws_lb.kafka.dns_name
 }
 
 resource "aws_security_group" "this" {
@@ -19,15 +19,41 @@ resource "aws_security_group" "this" {
   tags = { Name = "${var.name}-kafka-sg" }
 }
 
+resource "aws_security_group" "nlb" {
+  name        = "${var.name}-kafka-nlb-sg"
+  description = "Kafka load balancer only from the allowed security groups"
+  vpc_id      = var.vpc_id
+
+  tags = { Name = "${var.name}-kafka-nlb-sg" }
+}
+
 resource "aws_vpc_security_group_ingress_rule" "clients" {
   for_each = var.allowed_security_group_ids
 
-  security_group_id            = aws_security_group.this.id
+  security_group_id            = aws_security_group.nlb.id
   description                  = "Kafka from ${each.key}"
   ip_protocol                  = "tcp"
   from_port                    = 9092
   to_port                      = 9092
   referenced_security_group_id = each.value
+}
+
+resource "aws_vpc_security_group_egress_rule" "nlb_to_broker" {
+  security_group_id            = aws_security_group.nlb.id
+  description                  = "Forward to the broker"
+  ip_protocol                  = "tcp"
+  from_port                    = 9092
+  to_port                      = 9092
+  referenced_security_group_id = aws_security_group.this.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "from_nlb" {
+  security_group_id            = aws_security_group.this.id
+  description                  = "Kafka from its load balancer"
+  ip_protocol                  = "tcp"
+  from_port                    = 9092
+  to_port                      = 9092
+  referenced_security_group_id = aws_security_group.nlb.id
 }
 
 resource "aws_vpc_security_group_egress_rule" "all" {
@@ -37,27 +63,42 @@ resource "aws_vpc_security_group_egress_rule" "all" {
   cidr_ipv4         = "0.0.0.0/0"
 }
 
-resource "aws_service_discovery_private_dns_namespace" "this" {
-  name        = local.namespace
-  description = "Private DNS for internal services of ${var.name}"
-  vpc         = var.vpc_id
+resource "aws_lb" "kafka" {
+  name               = "${var.name}-kafka"
+  internal           = true
+  load_balancer_type = "network"
+  subnets            = var.lb_subnet_ids
+  security_groups    = [aws_security_group.nlb.id]
+
+  tags = { Name = "${var.name}-kafka" }
 }
 
-resource "aws_service_discovery_service" "kafka" {
-  name = "kafka"
+resource "aws_lb_target_group" "kafka" {
+  name        = "${var.name}-kafka"
+  port        = 9092
+  protocol    = "TCP"
+  target_type = "ip"
+  vpc_id      = var.vpc_id
 
-  dns_config {
-    namespace_id   = aws_service_discovery_private_dns_namespace.this.id
-    routing_policy = "MULTIVALUE"
+  # Kafka connections are long-lived: drain fast on redeploy, the client reconnects.
+  deregistration_delay = 10
 
-    dns_records {
-      type = "A"
-      ttl  = 10
-    }
+  health_check {
+    protocol            = "TCP"
+    interval            = 10
+    healthy_threshold   = 2
+    unhealthy_threshold = 2
   }
+}
 
-  health_check_custom_config {
-    failure_threshold = 1
+resource "aws_lb_listener" "kafka" {
+  load_balancer_arn = aws_lb.kafka.arn
+  port              = 9092
+  protocol          = "TCP"
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.kafka.arn
   }
 }
 
@@ -137,7 +178,11 @@ resource "aws_ecs_service" "kafka" {
     assign_public_ip = var.assign_public_ip
   }
 
-  service_registries {
-    registry_arn = aws_service_discovery_service.kafka.arn
+  load_balancer {
+    target_group_arn = aws_lb_target_group.kafka.arn
+    container_name   = "kafka"
+    container_port   = 9092
   }
+
+  depends_on = [aws_lb_listener.kafka]
 }

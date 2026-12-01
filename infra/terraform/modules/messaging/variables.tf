@@ -12,6 +12,11 @@ variable "subnet_ids" {
   type        = list(string)
 }
 
+variable "lb_subnet_ids" {
+  description = "Private subnets for the internal load balancer (one per AZ)"
+  type        = list(string)
+}
+
 variable "assign_public_ip" {
   description = "Needed in public subnets without a NAT Gateway, to pull the image"
   type        = bool
