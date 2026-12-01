@@ -34,6 +34,19 @@ public record User(
         return new User(UUID.randomUUID(), email, passwordHash, fullName.trim(), roles, true, now);
     }
 
+    /** Returns a copy with the given changes; a null argument keeps the current value. */
+    public User update(String newFullName, Set<Role> newRoles, Boolean newActive) {
+        return new User(id, email, passwordHash,
+                newFullName == null ? fullName : newFullName.trim(),
+                newRoles == null ? roles : newRoles,
+                newActive == null ? active : newActive,
+                createdAt);
+    }
+
+    public boolean hasRole(Role role) {
+        return roles.contains(role);
+    }
+
     public static String normalizeEmail(String email) {
         if (email == null || !email.contains("@")) {
             throw new IllegalArgumentException("a valid email is required");

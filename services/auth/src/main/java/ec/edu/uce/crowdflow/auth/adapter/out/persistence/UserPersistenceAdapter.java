@@ -2,7 +2,9 @@ package ec.edu.uce.crowdflow.auth.adapter.out.persistence;
 
 import ec.edu.uce.crowdflow.auth.application.port.out.UserRepository;
 import ec.edu.uce.crowdflow.auth.domain.model.User;
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -17,6 +19,16 @@ class UserPersistenceAdapter implements UserRepository {
     @Override
     public Optional<User> findByEmail(String email) {
         return repository.findByEmail(email).map(UserPersistenceAdapter::toDomain);
+    }
+
+    @Override
+    public Optional<User> findById(UUID id) {
+        return repository.findById(id).map(UserPersistenceAdapter::toDomain);
+    }
+
+    @Override
+    public List<User> findAll() {
+        return repository.findAll().stream().map(UserPersistenceAdapter::toDomain).toList();
     }
 
     @Override
