@@ -85,7 +85,7 @@ describe('CrowdFlow mobile', () => {
     await renderSignedIn('VENUE_ADMIN');
 
     fireEvent.press(screen.getByText('Stadium'));
-    expect(await screen.findByText('1 zones without exit')).toBeTruthy();
+    expect(await screen.findByText('1 zone without a path to an exit')).toBeTruthy();
     expect(screen.getByText('No exit path')).toBeTruthy();
 
     fireEvent.changeText(screen.getByLabelText('Zone name'), 'Hall');

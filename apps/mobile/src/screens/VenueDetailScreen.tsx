@@ -43,7 +43,7 @@ export function VenueDetailScreen({ route, navigation }: NativeStackScreenProps<
         <Stat label="Left for new zones" value={String(vm.remainingCapacity)} />
         <Pill
           tone={routeCheck?.valid ? 'ok' : 'warn'}
-          text={routeCheck?.valid ? 'Every zone reaches an exit' : `${routeCheck?.zonesWithoutExit.length ?? 0} zones without exit`}
+          text={vm.routeSummary}
         />
       </Card>
 

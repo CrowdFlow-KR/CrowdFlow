@@ -54,6 +54,15 @@ export class VenueDetailViewModel extends ViewModel<VenueDetailState> {
     return venue.capacity - zones.reduce((sum, zone) => sum + zone.capacity, 0);
   }
 
+  /** One line for the evacuation route check (RF-10). */
+  get routeSummary(): string {
+    const check = this.getState().routeCheck;
+    if (!check) return 'Route check pending';
+    if (check.valid) return 'Every zone reaches an exit';
+    const count = check.zonesWithoutExit.length;
+    return `${count} ${count === 1 ? 'zone' : 'zones'} without a path to an exit`;
+  }
+
   zoneName(zoneId: string): string {
     return this.getState().zones.find((zone) => zone.id === zoneId)?.name ?? 'Unknown zone';
   }

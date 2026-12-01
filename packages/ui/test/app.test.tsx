@@ -105,7 +105,7 @@ describe('CrowdFlow app', () => {
     const user = userEvent.setup();
 
     expect(await screen.findByRole('heading', { name: 'Stadium' })).toBeInTheDocument();
-    expect(screen.getByText('1 zones without exit')).toBeInTheDocument();
+    expect(screen.getByText('1 zone without a path to an exit')).toBeInTheDocument();
     expect(screen.getByText('No path to an exit')).toBeInTheDocument();
 
     const form = screen.getByRole('form', { name: 'New zone' });

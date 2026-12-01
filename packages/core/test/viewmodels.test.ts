@@ -97,6 +97,7 @@ describe('VenueDetailViewModel', () => {
     expect(vm.isZoneWithoutExit('z-a')).toBe(true);
     expect(vm.zoneName('z-a')).toBe('North stand');
     expect(vm.zoneName('nope')).toBe('Unknown zone');
+    expect(vm.routeSummary).toBe('1 zone without a path to an exit');
   });
 
   it('refuses a zone larger than the remaining capacity without calling the API', async () => {
@@ -125,6 +126,7 @@ describe('VenueDetailViewModel', () => {
     expect(await vm.addConnection({ fromZoneId: 'z-a', toZoneId: 'z-b', distanceMeters: 20, widthMeters: 3 })).toBe(true);
 
     expect(vm.getState()).toMatchObject({ saving: false, error: null, routeCheck: { valid: true } });
+    expect(vm.routeSummary).toBe('Every zone reaches an exit');
     expect(vm.getState().zones).toHaveLength(2);
     expect(vm.getState().exits).toHaveLength(1);
     expect(backend.callsTo('GET /api/venues/v-1/route-check')).toHaveLength(4);
@@ -160,6 +162,7 @@ describe('VenueDetailViewModel', () => {
     await broken.load();
     expect(broken.getState().error).toMatch(/No route/);
     expect(broken.remainingCapacity).toBe(0);
+    expect(broken.routeSummary).toBe('Route check pending');
   });
 });
 

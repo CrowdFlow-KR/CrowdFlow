@@ -42,7 +42,7 @@ export function VenueDetailView() {
         <Stat
           label="Evacuation routes"
           tone={routeCheck?.valid ? 'ok' : 'warn'}
-          value={routeCheck?.valid ? 'Every zone reaches an exit' : `${routeCheck?.zonesWithoutExit.length ?? 0} zones without exit`}
+          value={vm.routeSummary}
         />
       </div>
 
