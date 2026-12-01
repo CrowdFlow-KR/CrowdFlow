@@ -353,9 +353,6 @@ module "api_gateway" {
 module "ecr" {
   source = "../../modules/ecr"
 
-  prefix = "crowdflow"
-  services = [
-    "web", "auth", "venue", "camera", "detection", "density", "data-collector", "analytics",
-    "prediction", "evacuation", "alert", "notification", "report", "assistant",
-  ]
+  prefix   = "crowdflow"
+  services = ["web", "auth", "venue"]
 }
