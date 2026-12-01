@@ -1,10 +1,19 @@
-# Managed Kafka (Amazon MSK) in the private subnets, reachable only from the allowed security groups.
-# Plaintext inside the VPC: traffic never leaves it, and services need no extra client libraries.
-# Prod should switch client_broker to TLS (see variables).
+# Kafka (KRaft, single broker) as an ECS Fargate service. Amazon MSK is not allowed in the
+# Learner Lab (AccessDenied), so the broker runs in a container, as in docker compose.
+# Services find it through a private DNS name (Cloud Map): kafka.<name>.local:9092.
+#
+# Storage is the task's ephemeral disk: a restart loses the topics' contents. That is acceptable
+# in QA because venue keeps every event in its outbox table (ADR-2) and topics are created again
+# on first use. Prod should use MSK where it is allowed.
+
+locals {
+  namespace = "${var.name}.local"
+  host      = "kafka.${local.namespace}"
+}
 
 resource "aws_security_group" "this" {
   name        = "${var.name}-kafka-sg"
-  description = "Kafka brokers only from the allowed security groups"
+  description = "Kafka broker only from the allowed security groups"
   vpc_id      = var.vpc_id
 
   tags = { Name = "${var.name}-kafka-sg" }
@@ -17,76 +26,118 @@ resource "aws_vpc_security_group_ingress_rule" "clients" {
   description                  = "Kafka from ${each.key}"
   ip_protocol                  = "tcp"
   from_port                    = 9092
-  to_port                      = 9094
+  to_port                      = 9092
   referenced_security_group_id = each.value
 }
 
-resource "aws_vpc_security_group_ingress_rule" "brokers" {
-  security_group_id            = aws_security_group.this.id
-  description                  = "Broker to broker replication"
-  ip_protocol                  = "-1"
-  referenced_security_group_id = aws_security_group.this.id
+resource "aws_vpc_security_group_egress_rule" "all" {
+  security_group_id = aws_security_group.this.id
+  description       = "Image pull"
+  ip_protocol       = "-1"
+  cidr_ipv4         = "0.0.0.0/0"
 }
 
-resource "aws_msk_configuration" "this" {
-  name           = "${var.name}-kafka"
-  kafka_versions = [var.kafka_version]
+resource "aws_service_discovery_private_dns_namespace" "this" {
+  name        = local.namespace
+  description = "Private DNS for internal services of ${var.name}"
+  vpc         = var.vpc_id
+}
 
-  # Topics are declared by the services (venue creates venue.changed on start).
-  server_properties = <<-PROPERTIES
-    auto.create.topics.enable=false
-    default.replication.factor=${var.broker_count}
-    min.insync.replicas=1
-    log.retention.hours=${var.retention_hours}
-  PROPERTIES
+resource "aws_service_discovery_service" "kafka" {
+  name = "kafka"
+
+  dns_config {
+    namespace_id   = aws_service_discovery_private_dns_namespace.this.id
+    routing_policy = "MULTIVALUE"
+
+    dns_records {
+      type = "A"
+      ttl  = 10
+    }
+  }
+
+  health_check_custom_config {
+    failure_threshold = 1
+  }
 }
 
 resource "aws_cloudwatch_log_group" "this" {
-  name              = "/msk/${var.name}"
+  name              = "/ecs/${var.name}/kafka"
   retention_in_days = 7
 }
 
-resource "aws_msk_cluster" "this" {
-  cluster_name           = "${var.name}-kafka"
-  kafka_version          = var.kafka_version
-  number_of_broker_nodes = var.broker_count
+resource "aws_ecs_task_definition" "kafka" {
+  family                   = "${var.name}-kafka"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = var.cpu
+  memory                   = var.memory
+  execution_role_arn       = var.execution_role_arn
 
-  broker_node_group_info {
-    instance_type   = var.instance_type
-    client_subnets  = var.subnet_ids
-    security_groups = [aws_security_group.this.id]
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "X86_64"
+  }
 
-    storage_info {
-      ebs_storage_info {
-        volume_size = var.volume_size
+  container_definitions = jsonencode([{
+    name         = "kafka"
+    image        = var.image
+    essential    = true
+    portMappings = [{ containerPort = 9092, protocol = "tcp" }]
+    environment = [for key, value in {
+      KAFKA_NODE_ID                                  = "1"
+      KAFKA_PROCESS_ROLES                            = "broker,controller"
+      KAFKA_LISTENERS                                = "PLAINTEXT://:9092,CONTROLLER://localhost:9093"
+      KAFKA_ADVERTISED_LISTENERS                     = "PLAINTEXT://${local.host}:9092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP           = "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT"
+      KAFKA_CONTROLLER_LISTENER_NAMES                = "CONTROLLER"
+      KAFKA_CONTROLLER_QUORUM_VOTERS                 = "1@localhost:9093"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR         = "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR = "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR            = "1"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE                = "true" # topics come back after a restart
+      KAFKA_LOG_RETENTION_HOURS                      = tostring(var.retention_hours)
+      KAFKA_HEAP_OPTS                                = "-Xms512m -Xmx512m"
+    } : { name = key, value = value }]
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.this.name
+        awslogs-region        = var.region
+        awslogs-stream-prefix = "kafka"
       }
     }
+  }])
+
+  tags = { Service = "kafka" }
+}
+
+resource "aws_ecs_service" "kafka" {
+  name            = "kafka"
+  cluster         = var.cluster_arn
+  task_definition = aws_ecs_task_definition.kafka.arn
+  desired_count   = 1
+
+  # On-demand Fargate: a Spot interruption would drop the broker and its data.
+  capacity_provider_strategy {
+    capacity_provider = "FARGATE"
+    weight            = 1
   }
 
-  configuration_info {
-    arn      = aws_msk_configuration.this.arn
-    revision = aws_msk_configuration.this.latest_revision
+  # One broker: stop the old task before starting the new one (no two brokers with node id 1).
+  deployment_minimum_healthy_percent = 0
+  deployment_maximum_percent         = 100
+
+  propagate_tags = "SERVICE"
+  tags           = { Service = "kafka" }
+
+  network_configuration {
+    subnets          = var.subnet_ids
+    security_groups  = [aws_security_group.this.id]
+    assign_public_ip = var.assign_public_ip
   }
 
-  client_authentication {
-    unauthenticated = true
+  service_registries {
+    registry_arn = aws_service_discovery_service.kafka.arn
   }
-
-  encryption_info {
-    encryption_in_transit {
-      client_broker = var.client_broker_encryption
-      in_cluster    = true
-    }
-  }
-
-  logging_info {
-    broker_logs {
-      cloudwatch_logs {
-        enabled   = true
-        log_group = aws_cloudwatch_log_group.this.name
-      }
-    }
-  }
-
-  tags = { Name = "${var.name}-kafka" }
 }

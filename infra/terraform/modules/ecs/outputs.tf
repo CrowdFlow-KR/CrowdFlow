@@ -10,3 +10,7 @@ output "security_group_id" {
 output "service_names" {
   value = [for service in aws_ecs_service.this : service.name]
 }
+
+output "cluster_arn" {
+  value = aws_ecs_cluster.this.arn
+}

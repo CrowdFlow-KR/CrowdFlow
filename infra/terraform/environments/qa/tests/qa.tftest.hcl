@@ -116,7 +116,7 @@ run "venue_uses_its_own_rds_kafka_and_the_jwks_of_auth" {
   # Tests run in the "default" workspace, which the check rightly flags.
   expect_failures = [check.known_account]
 
-  # ALB DNS and MSK brokers are only known after apply; pin the module outputs to test the wiring.
+  # ALB DNS and the Kafka DNS name are only known after apply; pin the module outputs to test the wiring.
   override_module {
     target = module.alb
     outputs = {
@@ -133,9 +133,9 @@ run "venue_uses_its_own_rds_kafka_and_the_jwks_of_auth" {
   override_module {
     target = module.kafka
     outputs = {
-      bootstrap_brokers = "b-1.kafka.example:9092,b-2.kafka.example:9092"
+      bootstrap_brokers = "kafka.crowdflow.local:9092"
       security_group_id = "sg-kafka"
-      cluster_arn       = "arn:aws:kafka:us-east-1:123456789012:cluster/crowdflow/1"
+      service_name      = "kafka"
     }
   }
 
@@ -167,8 +167,8 @@ run "venue_uses_its_own_rds_kafka_and_the_jwks_of_auth" {
   }
 
   assert {
-    condition     = local.services.venue.environment.KAFKA_BOOTSTRAP_SERVERS == "b-1.kafka.example:9092,b-2.kafka.example:9092"
-    error_message = "venue must publish to MSK"
+    condition     = local.services.venue.environment.KAFKA_BOOTSTRAP_SERVERS == "kafka.crowdflow.local:9092"
+    error_message = "venue must publish to the Kafka broker"
   }
 
   assert {

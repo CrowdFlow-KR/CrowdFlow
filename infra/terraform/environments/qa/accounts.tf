@@ -3,7 +3,7 @@
 # CIDRs never overlap between accounts, so they can be peered later if needed.
 locals {
   accounts = {
-    qa-1 = { lab = "194559", hub_cidr = "10.10.0.0/16", spoke_cidr = "10.11.0.0/16" }
+    qa-1 = { lab = "194557", hub_cidr = "10.10.0.0/16", spoke_cidr = "10.11.0.0/16" }
     qa-2 = { lab = "194560", hub_cidr = "10.20.0.0/16", spoke_cidr = "10.21.0.0/16" }
     qa-3 = { lab = "194561", hub_cidr = "10.30.0.0/16", spoke_cidr = "10.31.0.0/16" }
   }

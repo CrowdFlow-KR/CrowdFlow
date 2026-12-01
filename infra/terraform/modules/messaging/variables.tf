@@ -8,8 +8,14 @@ variable "vpc_id" {
 }
 
 variable "subnet_ids" {
-  description = "Private subnets, one per broker AZ (broker_count must be a multiple of their number)"
+  description = "Subnets for the broker task"
   type        = list(string)
+}
+
+variable "assign_public_ip" {
+  description = "Needed in public subnets without a NAT Gateway, to pull the image"
+  type        = bool
+  default     = true
 }
 
 variable "allowed_security_group_ids" {
@@ -17,40 +23,38 @@ variable "allowed_security_group_ids" {
   type        = map(string)
 }
 
-variable "kafka_version" {
-  type    = string
-  default = "3.6.0"
-}
-
-variable "broker_count" {
-  type    = number
-  default = 2
-}
-
-variable "instance_type" {
-  description = "Smallest MSK broker; Prod should use kafka.m5.large or larger"
+variable "cluster_arn" {
+  description = "ECS cluster that runs the broker"
   type        = string
-  default     = "kafka.t3.small"
 }
 
-variable "volume_size" {
-  description = "GiB per broker"
-  type        = number
-  default     = 10
+variable "execution_role_arn" {
+  description = "Role ECS uses to pull the image and write logs (LabRole in the Learner Lab)"
+  type        = string
+}
+
+variable "region" {
+  type    = string
+  default = "us-east-1"
+}
+
+variable "image" {
+  description = "Same image as docker compose, so QA behaves like local"
+  type        = string
+  default     = "apache/kafka:3.8.0"
+}
+
+variable "cpu" {
+  type    = number
+  default = 512
+}
+
+variable "memory" {
+  type    = number
+  default = 1024
 }
 
 variable "retention_hours" {
   type    = number
   default = 72
-}
-
-variable "client_broker_encryption" {
-  description = "PLAINTEXT inside the VPC for QA; TLS for Prod"
-  type        = string
-  default     = "PLAINTEXT"
-
-  validation {
-    condition     = contains(["PLAINTEXT", "TLS", "TLS_PLAINTEXT"], var.client_broker_encryption)
-    error_message = "client_broker_encryption must be PLAINTEXT, TLS or TLS_PLAINTEXT."
-  }
 }

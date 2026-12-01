@@ -127,7 +127,7 @@ resource "aws_lb_target_group_attachment" "web" {
 
 # ---------------------------------------------------------------------------
 # Microservices: ECS Fargate (Spot in QA). State lives in managed services (ADR-9):
-# auth and venue -> RDS PostgreSQL (one instance each), events -> Amazon MSK.
+# auth and venue -> RDS PostgreSQL (one instance each). Kafka runs as a container (MSK is blocked).
 # ---------------------------------------------------------------------------
 locals {
   ecr_registry = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.region}.amazonaws.com"
@@ -244,13 +244,16 @@ module "venue_db" {
   allowed_cidrs              = { bastion = local.account.hub_cidr }
 }
 
-# --- Events: Amazon MSK -----------------------------------------------------
+# --- Events: Kafka on ECS Fargate (MSK is not allowed in the Learner Lab) ---
 module "kafka" {
   source = "../../modules/messaging"
 
   name                       = local.name
   vpc_id                     = module.qa_network.vpc_id
-  subnet_ids                 = module.qa_network.private_subnet_ids
+  subnet_ids                 = module.qa_network.public_subnet_ids
+  cluster_arn                = module.ecs.cluster_arn
+  execution_role_arn         = data.aws_iam_role.lab.arn
+  region                     = var.region
   allowed_security_group_ids = { ecs = module.ecs.security_group_id }
 }
 
