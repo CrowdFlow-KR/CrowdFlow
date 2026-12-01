@@ -5,11 +5,13 @@ output "api_endpoint" {
 
 output "test_urls" {
   value = {
-    login             = "POST ${module.api_gateway.endpoint}/api/auth/login"
-    jwks              = "${module.api_gateway.endpoint}/.well-known/jwks.json"
-    venues            = "${module.api_gateway.endpoint}/api/venues"
-    ec2_reverse_proxy = "${module.api_gateway.endpoint}/hello"
-    lambda            = "${module.api_gateway.endpoint}/lambda/status"
+    web_app   = "${module.api_gateway.endpoint}/"
+    login     = "POST ${module.api_gateway.endpoint}/api/auth/login"
+    jwks      = "${module.api_gateway.endpoint}/.well-known/jwks.json"
+    venues    = "${module.api_gateway.endpoint}/api/venues"
+    lambda    = "${module.api_gateway.endpoint}/lambda/status"
+    n8n       = module.n8n.url
+    n8n_audit = "${module.n8n.url}/webhook/venue-audit"
   }
 }
 

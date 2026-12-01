@@ -11,12 +11,13 @@ cd "$(dirname "$0")"
 
 account="${1:?Usage: ./push-images.sh <account> [tag]}"
 tag="${2:-$(git rev-parse --short=12 HEAD)}"
-services="${SERVICES:-auth venue}"
+# "web" is the frontend (apps/web); it is built only when that folder exists.
+services="${SERVICES:-auth venue$([[ -f ../../apps/web/Dockerfile ]] && echo " web")}"
 env_file="accounts/$account.env"
 [[ -f "$env_file" ]] || { echo "Missing $env_file (see accounts/account.env.example)"; exit 1; }
 
-if [[ -z "${2:-}" && -n "$(git status --porcelain -- ../../services)" ]]; then
-  echo "services/ has uncommitted changes: commit them first, or pass an explicit tag."
+if [[ -z "${2:-}" && -n "$(git status --porcelain -- ../../services ../../apps ../../packages)" ]]; then
+  echo "services/, apps/ or packages/ have uncommitted changes: commit them first, or pass an explicit tag."
   exit 1
 fi
 
@@ -34,9 +35,14 @@ for service in $services; do
     echo "$image already exists, skipping"
     continue
   fi
-  docker build -f "../../services/$service/Dockerfile" -t "$image" ../../services
+  if [[ "$service" == web ]]; then
+    # A production build calls the API on its own origin: the same API Gateway serves both.
+    docker build -f ../../apps/web/Dockerfile -t "$image" ../..
+  else
+    docker build -f "../../services/$service/Dockerfile" -t "$image" ../../services
+  fi
   docker push "$image"
 done
 
 echo
-echo "Pushed tag $tag. Deploy it with:  ./tf.sh $account apply -var image_tag=$tag"
+echo "Pushed tag $tag. Deploy it with:  ./tf.sh $account apply -var image_tag=$tag -var web_image_tag=$tag"

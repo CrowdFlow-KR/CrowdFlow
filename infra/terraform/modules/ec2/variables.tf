@@ -57,3 +57,9 @@ variable "app_port" {
   description = "Port the app container listens on inside the Docker network"
   type        = number
 }
+
+variable "ecr_registry" {
+  description = "Private ECR registry (<account>.dkr.ecr.<region>.amazonaws.com) to pull app_image from, using the instance role. Empty for public images"
+  type        = string
+  default     = ""
+}

@@ -48,3 +48,9 @@ variable "cors_allowed_origins" {
   default     = ["http://localhost:5173", "http://localhost:4173", "app://crowdflow", "https://localhost", "capacitor://localhost"]
 }
 
+
+variable "web_image_tag" {
+  description = "Tag of crowdflow/web in ECR (built from apps/web by push-images.sh)"
+  type        = string
+  default     = "latest-build"
+}

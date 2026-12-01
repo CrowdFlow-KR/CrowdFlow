@@ -34,7 +34,7 @@ case "$account" in
   *) environment="$account" ;;
 esac
 
-# Git Bash would otherwise rewrite container paths such as /workspace.
+# Git Bash would otherwise rewrite container paths such as /repo.
 export MSYS_NO_PATHCONV=1
 
 if [[ "${1:-}" == "whoami" ]]; then

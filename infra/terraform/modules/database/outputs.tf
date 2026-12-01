@@ -23,3 +23,9 @@ output "secret_arn" {
 output "security_group_id" {
   value = aws_security_group.this.id
 }
+
+output "password" {
+  description = "Master password, for clients that cannot read Secrets Manager (Beanstalk environment properties)"
+  value       = random_password.master.result
+  sensitive   = true
+}

@@ -103,9 +103,10 @@ module "web" {
   key_name             = var.key_name
   iam_instance_profile = var.iam_instance_profile
 
-  app_image = "hashicorp/http-echo:1.0.0"
-  app_args  = "-listen=:5678 -text=\"Hello from EC2 behind the Nginx reverse proxy\""
-  app_port  = 5678
+  # The web app (apps/web), served from the same origin as the API: no CORS for the browser.
+  app_image    = "${local.ecr_registry}/crowdflow/web:${var.web_image_tag}"
+  app_port     = 8080
+  ecr_registry = local.ecr_registry
 
   ingress_rules = {
     "HTTP from the ALB" = {
@@ -255,7 +256,62 @@ module "kafka" {
   cluster_arn                = module.ecs.cluster_arn
   execution_role_arn         = data.aws_iam_role.lab.arn
   region                     = var.region
-  allowed_security_group_ids = { ecs = module.ecs.security_group_id }
+  allowed_security_group_ids = { ecs = module.ecs.security_group_id, n8n = module.n8n.security_group_id }
+}
+
+# ---------------------------------------------------------------------------
+# n8n on Elastic Beanstalk (PaaS, requirements 6 and 20). It consumes venue.changed from Kafka;
+# its own data and the audit log live in the "automation" RDS database (ADR-4, ADR-9).
+# ---------------------------------------------------------------------------
+module "automation_db" {
+  source = "../../modules/database"
+
+  name          = "${local.name}-automation"
+  vpc_id        = module.qa_network.vpc_id
+  subnet_ids    = module.qa_network.private_subnet_ids
+  database_name = "automation"
+
+  allowed_security_group_ids = { n8n = module.n8n.security_group_id }
+  allowed_cidrs              = { bastion = local.account.hub_cidr }
+}
+
+resource "random_id" "n8n_encryption_key" {
+  byte_length = 32
+}
+
+locals {
+  n8n_dir = "${path.root}/../../../../automation/n8n"
+}
+
+module "n8n" {
+  source = "../../modules/elastic-beanstalk"
+
+  name             = "${local.name}-n8n"
+  description      = "CrowdFlow automation: reacts to venue.changed events"
+  vpc_id           = module.qa_network.vpc_id
+  subnet_ids       = module.qa_network.public_subnet_ids
+  instance_type    = "t3.small"
+  instance_profile = var.iam_instance_profile
+  service_role_arn = data.aws_iam_role.lab.arn
+
+  files = merge(
+    {
+      "docker-compose.yml" = file("${local.n8n_dir}/aws/docker-compose.yml")
+      "import.sh"          = file("${local.n8n_dir}/import.sh")
+      "automation.sql"     = file("${path.root}/../../../../deploy/local/postgres/automation.sql")
+    },
+    { for f in fileset("${local.n8n_dir}/workflows", "*.json") : "workflows/${f}" => file("${local.n8n_dir}/workflows/${f}") },
+  )
+
+  environment = {
+    N8N_ENCRYPTION_KEY = random_id.n8n_encryption_key.hex
+    KAFKA_BROKERS      = module.kafka.bootstrap_brokers
+    AUDIT_DB_HOST      = module.automation_db.address
+    AUDIT_DB_PORT      = tostring(module.automation_db.port)
+    AUDIT_DB_NAME      = "automation"
+    AUDIT_DB_USER      = module.automation_db.username
+    AUDIT_DB_PASSWORD  = module.automation_db.password
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -295,7 +351,7 @@ module "ecr" {
 
   prefix = "crowdflow"
   services = [
-    "auth", "venue", "camera", "detection", "density", "data-collector", "analytics",
+    "web", "auth", "venue", "camera", "detection", "density", "data-collector", "analytics",
     "prediction", "evacuation", "alert", "notification", "report", "assistant",
   ]
 }
