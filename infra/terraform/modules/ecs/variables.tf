@@ -31,5 +31,15 @@ variable "services" {
     memory           = optional(number, 512)
     desired_count    = optional(number, 1)
     environment      = optional(map(string), {})
+    # Environment variable name -> Secrets Manager ARN (optionally "arn:json-key::" for one JSON field)
+    secrets                    = optional(map(string), {})
+    health_check_grace_seconds = optional(number, 0)
+    spot                       = optional(bool, true)
   }))
+}
+
+variable "region" {
+  description = "Region of the CloudWatch log groups"
+  type        = string
+  default     = "us-east-1"
 }

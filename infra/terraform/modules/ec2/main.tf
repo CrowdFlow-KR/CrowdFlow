@@ -51,9 +51,10 @@ resource "aws_instance" "this" {
   iam_instance_profile   = var.iam_instance_profile
 
   user_data = templatefile("${path.module}/templates/user_data.sh.tftpl", {
-    app_image = var.app_image
-    app_args  = var.app_args
-    app_port  = var.app_port
+    app_image    = var.app_image
+    app_args     = var.app_args
+    app_port     = var.app_port
+    ecr_registry = var.ecr_registry
   })
   user_data_replace_on_change = true
 

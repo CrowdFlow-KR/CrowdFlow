@@ -5,6 +5,10 @@
 # Running it again overwrites the workflows with the versions in git.
 set -eu
 
+# n8n turns SSL on whenever allowUnauthorizedCerts is true, even with ssl=disable.
+# So it is only true when SSL is required (RDS, whose CA is not in the image trust store).
+if [ "${AUDIT_DB_SSL:-disable}" = "disable" ]; then AUDIT_DB_ALLOW_UNAUTHORIZED=false; else AUDIT_DB_ALLOW_UNAUTHORIZED=true; fi
+
 credentials=/tmp/credentials.json
 trap 'rm -f "$credentials"' EXIT
 
@@ -23,7 +27,8 @@ cat > "$credentials" <<EOF
     "type": "postgres",
     "data": {
       "host": "${AUDIT_DB_HOST}", "port": ${AUDIT_DB_PORT}, "database": "${AUDIT_DB_NAME}",
-      "user": "${AUDIT_DB_USER}", "password": "${AUDIT_DB_PASSWORD}", "ssl": "disable"
+      "user": "${AUDIT_DB_USER}", "password": "${AUDIT_DB_PASSWORD}",
+      "ssl": "${AUDIT_DB_SSL:-disable}", "allowUnauthorizedCerts": ${AUDIT_DB_ALLOW_UNAUTHORIZED:-false}
     }
   }
 ]

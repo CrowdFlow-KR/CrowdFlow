@@ -1,5 +1,6 @@
 output "public_ip" {
-  value = aws_instance.this.public_ip
+  description = "Elastic IP: stays the same across stops and replacements"
+  value       = aws_eip.this.public_ip
 }
 
 output "private_ip" {

@@ -30,3 +30,24 @@ infra/terraform/accounts/*.env
 # Test reports (uploaded as CI artifacts)
 tests/load/results/
 tests/e2e/results/
+
+# Frontend (pnpm + Turborepo)
+node_modules/
+.turbo/
+dist/
+dist-electron/
+coverage/
+apps/mobile/android/
+apps/mobile/ios/
+
+# Desktop installers (electron-builder)
+apps/desktop/release/
+apps/mobile/.expo/
+
+# Lock files belong to the environments that apply, not to reusable modules (created by terraform test)
+infra/terraform/modules/**/.terraform.lock.hcl
+
+# Playwright MCP snapshots (may contain secrets)
+.playwright-mcp/
+apps/desktop/e2e-results/
+apps/desktop/test-results/

@@ -22,6 +22,7 @@ jobs:
     outputs:
       services: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.services == 'true' }}
       infra: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.infra == 'true' }}
+      frontend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.frontend == 'true' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -34,6 +35,15 @@ jobs:
               - '.github/workflows/ci.yml'
             infra:
               - 'infra/**'
+              - '.github/workflows/ci.yml'
+            frontend:
+              - 'apps/**'
+              - 'packages/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'turbo.json'
+              - 'tsconfig.base.json'
               - '.github/workflows/ci.yml'
 
   services:
@@ -117,15 +127,60 @@ jobs:
             echo "::endgroup::"
           done
 
+      # Plan-level tests with mocked providers (security, routing and secrets rules), no AWS needed.
+      - name: terraform test
+        run: |
+          for dir in modules/*/ environments/*/; do
+            [ -d "$dir/tests" ] || continue
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" test
+            echo "::endgroup::"
+          done
+
+  frontend:
+    name: Frontend (typecheck + unit tests + build)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1' # the desktop build only needs the Electron types
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4 # version from "packageManager" in package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Turborepo runs each task in dependency order: core (models + view models), ui (views),
+      # then the web, desktop and mobile apps. Coverage thresholds live in each vitest.config.ts.
+      - run: pnpm turbo run typecheck test build
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: |
+            packages/*/coverage/
+            apps/mobile/coverage/
+          retention-days: 14
+
   ci-result:
     name: ci-result
-    needs: [services, infra]
+    needs: [services, infra, frontend]
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - name: Every job that ran passed
         run: |
-          echo "services: ${{ needs.services.result }}, infra: ${{ needs.infra.result }}"
-          for result in "${{ needs.services.result }}" "${{ needs.infra.result }}"; do
+          echo "services: ${{ needs.services.result }}, infra: ${{ needs.infra.result }}, frontend: ${{ needs.frontend.result }}"
+          for result in "${{ needs.services.result }}" "${{ needs.infra.result }}" "${{ needs.frontend.result }}"; do
             case "$result" in success|skipped) ;; *) exit 1 ;; esac
           done

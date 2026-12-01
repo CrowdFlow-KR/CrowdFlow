@@ -1,4 +1,3 @@
-data "aws_region" "current" {}
 
 resource "aws_ecs_cluster" "this" {
   name = "${var.name}-cluster"
@@ -77,15 +76,19 @@ resource "aws_ecs_task_definition" "this" {
     essential    = true
     portMappings = [{ containerPort = each.value.container_port, protocol = "tcp" }]
     environment  = [for key, value in each.value.environment : { name = key, value = value }]
+    # Values come from Secrets Manager at task start; they never appear in the task definition.
+    secrets = [for key, value_from in each.value.secrets : { name = key, valueFrom = value_from }]
     logConfiguration = {
       logDriver = "awslogs"
       options = {
         awslogs-group         = aws_cloudwatch_log_group.this[each.key].name
-        awslogs-region        = data.aws_region.current.name
+        awslogs-region        = var.region
         awslogs-stream-prefix = each.key
       }
     }
   }])
+
+  tags = { Service = each.key }
 }
 
 resource "aws_ecs_service" "this" {
@@ -96,10 +99,22 @@ resource "aws_ecs_service" "this" {
   task_definition = aws_ecs_task_definition.this[each.key].arn
   desired_count   = each.value.desired_count
 
+  # Time to boot (a Spring Boot service needs ~30-60 s) before the ALB health check counts.
+  health_check_grace_period_seconds = each.value.health_check_grace_seconds
+
   capacity_provider_strategy {
-    capacity_provider = "FARGATE_SPOT"
+    capacity_provider = each.value.spot ? "FARGATE_SPOT" : "FARGATE"
     weight            = 1
   }
+
+  # A deployment that never becomes healthy is rolled back instead of looping forever.
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+
+  propagate_tags = "SERVICE"
+  tags           = { Service = each.key }
 
   network_configuration {
     subnets          = var.subnet_ids

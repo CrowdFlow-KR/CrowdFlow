@@ -73,13 +73,14 @@ change another.
 over HTTPS through API Gateway. Lab credentials expire every few hours, which is why the
 release workflow is manual.
 
-## ADR-7. Maven parent POM now, Turborepo later
+## ADR-7. Maven parent POM for Java, Turborepo with pnpm for the frontends
 
 **Decision.** Java services share `services/pom.xml` (versions, test stack, coverage rules).
-The JavaScript frontends will use Turborepo with pnpm when they start.
+The frontends are a pnpm workspace (`apps/*`, `packages/*`) driven by Turborepo.
 
 **Why.** One command builds and tests every Java service, and versions are defined once.
-Turborepo is not added before there is frontend code to manage (YAGNI).
+Turborepo runs typecheck, tests and builds in dependency order (core, then ui, then the apps) and
+skips what did not change. It was added with the first frontend code, not before (YAGNI).
 
 ## ADR-8. Rotating refresh tokens, stored as hashes
 
@@ -101,13 +102,12 @@ keeps state uses a managed service:
 
 | Kind | Service | Microservices |
 |---|---|---|
-| Relational | RDS PostgreSQL | auth, notification, data-collector |
+| Relational | RDS PostgreSQL | auth, venue, notification, data-collector |
 | Relational read model | Aurora PostgreSQL | analytics |
-| Relational PaaS | Supabase | venue (the requirements ask for one PaaS) |
 | Key-value | DynamoDB | camera, prediction, alert, report, assistant |
 | Cache | ElastiCache Redis | density |
 | History | S3 + Athena | data-collector |
-| Messaging | Amazon MSK (Kafka), Amazon MQ (RabbitMQ) | all |
+| Messaging | Kafka (Amazon MSK where allowed; an ECS Fargate container in the Learner Lab), Amazon MQ (RabbitMQ) | all |
 | Secrets | Secrets Manager | all |
 
 n8n runs on Elastic Beanstalk. docker compose (PostgreSQL, Kafka and n8n in containers) is only
@@ -117,10 +117,18 @@ for local development and CI tests.
 of being our job. auth and venue are relational because they need unique constraints and
 transactions (the outbox of ADR-2 is written in the same transaction as the change).
 
-**QA vs Prod.** Requirement 12 (RDS, Aurora, DynamoDB and the rest) applies to Prod. In QA, to
-stay within the Learner Lab budget, the relational services share one RDS instance with one
-database each, which still gives every service its own database (ADR-5). In Prod each one gets
-its own instance.
+**Allowed engines.** Only DynamoDB, PostgreSQL and MongoDB are allowed, so venue moved from
+Supabase (first chosen as the PaaS of requirement 6) to RDS PostgreSQL. How requirement 6 (a PaaS)
+is met is still to be confirmed with the engineer; Elastic Beanstalk (n8n) is the candidate.
+
+**Kafka in the Learner Lab.** The lab denies every Amazon MSK call, so QA runs the same
+`apache/kafka` image as docker compose as a single-broker ECS service behind an internal Network Load Balancer (Cloud Map is also blocked).
+Its storage is ephemeral; nothing is lost on a restart because venue keeps each event in its outbox
+(ADR-2) and topics are created again on first use.
+
+**Instances.** Each relational service gets its own small RDS instance (`db.t3.micro`), in QA too:
+the database name is created with the instance, so no extra tooling is needed to create databases,
+and each service stays fully independent (ADR-5).
 
 ## ADR-10. Roles follow the use case diagram
 
@@ -131,3 +139,23 @@ SUPER_ADMIN and VENUE_ADMIN; every role can read.
 **Why.** They are the actors of the use case diagram and RF-04. The first version used generic
 ADMIN/OPERATOR/VIEWER roles; Flyway migration V2 of auth maps them (ADMIN to SUPER_ADMIN,
 OPERATOR and VIEWER to EMERGENCY_OPERATOR).
+
+## ADR-11. MVVM frontends: one UI for web, desktop and mobile
+
+**Decision.** The frontends follow MVVM. `packages/core` holds the **models** (API types, HTTP client,
+session, repositories) and the **view models** (one per screen: state plus commands, no React).
+`packages/ui` holds the **views** for web and desktop (React DOM), and `apps/mobile` the native views
+(React Native with Expo). Views only render the view model state and call its commands. Each app only
+supplies its backend URLs and where to keep the refresh token.
+
+**Why.** Requirement 16 asks for MVVM in the frontend. The view models hold every rule (validation,
+role checks, token renewal), so they are tested with plain unit tests, and the three platforms
+cannot drift apart. Mobile uses React Native instead of a web view in a native shell (Capacitor): native
+components, navigation and secure storage, with the same view models. The desktop app is an Electron
+application with a native menu, shortcuts, single instance and an installer, rendering the web views.
+
+**Security.** The access token lives only in memory. The refresh token is stored per platform:
+localStorage on the web, encrypted with the OS keychain (Electron `safeStorage`) on desktop and in the
+iOS Keychain / Android Keystore (`expo-secure-store`) on mobile. Electron runs with `contextIsolation` and `sandbox`, serves the
+UI from `app://crowdflow` (an origin allowed in CORS, unlike `file://`) and exposes only three
+token calls to the page.
