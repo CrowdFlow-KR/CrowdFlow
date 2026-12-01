@@ -127,59 +127,52 @@ resource "aws_lb_target_group_attachment" "web" {
 
 # ---------------------------------------------------------------------------
 # Microservices: ECS Fargate (Spot in QA). State lives in managed services (ADR-9):
-# auth -> RDS PostgreSQL, venue -> Supabase (PaaS), events -> Amazon MSK.
+# auth and venue -> RDS PostgreSQL (one instance each), events -> Amazon MSK.
 # ---------------------------------------------------------------------------
 locals {
   ecr_registry = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.region}.amazonaws.com"
 
-  # venue is only deployed once its Supabase database is configured (see terraform.tfvars.example).
-  deploy_venue = var.venue_database != null
-
-  services = merge(
-    {
-      auth = {
-        image                      = "${local.ecr_registry}/crowdflow/auth:${var.image_tag}"
-        container_port             = 8081
-        target_group_arn           = module.alb.target_group_arns["auth"]
-        cpu                        = 512
-        memory                     = 1024
-        health_check_grace_seconds = 120
-        environment = {
-          DB_URL               = module.auth_db.jdbc_url
-          DB_USER              = module.auth_db.username
-          ADMIN_EMAIL          = var.admin_email
-          CORS_ALLOWED_ORIGINS = join(",", var.cors_allowed_origins)
-        }
-        secrets = {
-          DB_PASSWORD     = "${module.auth_db.secret_arn}:password::"
-          ADMIN_PASSWORD  = "${aws_secretsmanager_secret.auth.arn}:adminPassword::"
-          JWT_PRIVATE_KEY = "${aws_secretsmanager_secret.auth.arn}:jwtPrivateKey::"
-          JWT_PUBLIC_KEY  = "${aws_secretsmanager_secret.auth.arn}:jwtPublicKey::"
-        }
+  services = {
+    auth = {
+      image                      = "${local.ecr_registry}/crowdflow/auth:${var.image_tag}"
+      container_port             = 8081
+      target_group_arn           = module.alb.target_group_arns["auth"]
+      cpu                        = 512
+      memory                     = 1024
+      health_check_grace_seconds = 120
+      environment = {
+        DB_URL               = module.auth_db.jdbc_url
+        DB_USER              = module.auth_db.username
+        ADMIN_EMAIL          = var.admin_email
+        CORS_ALLOWED_ORIGINS = join(",", var.cors_allowed_origins)
       }
-    },
-    local.deploy_venue ? {
-      venue = {
-        image                      = "${local.ecr_registry}/crowdflow/venue:${var.image_tag}"
-        container_port             = 8082
-        target_group_arn           = module.alb.target_group_arns["venue"]
-        cpu                        = 512
-        memory                     = 1024
-        health_check_grace_seconds = 120
-        environment = {
-          DB_URL                  = var.venue_database.jdbc_url
-          DB_USER                 = var.venue_database.username
-          KAFKA_BOOTSTRAP_SERVERS = module.kafka.bootstrap_brokers
-          # Public keys of auth, read through the ALB (no call to auth per request).
-          AUTH_JWKS_URI        = "http://${module.alb.dns_name}/.well-known/jwks.json"
-          CORS_ALLOWED_ORIGINS = join(",", var.cors_allowed_origins)
-        }
-        secrets = {
-          DB_PASSWORD = "${aws_secretsmanager_secret.venue[0].arn}:dbPassword::"
-        }
+      secrets = {
+        DB_PASSWORD     = "${module.auth_db.secret_arn}:password::"
+        ADMIN_PASSWORD  = "${aws_secretsmanager_secret.auth.arn}:adminPassword::"
+        JWT_PRIVATE_KEY = "${aws_secretsmanager_secret.auth.arn}:jwtPrivateKey::"
+        JWT_PUBLIC_KEY  = "${aws_secretsmanager_secret.auth.arn}:jwtPublicKey::"
       }
-    } : {}
-  )
+    }
+    venue = {
+      image                      = "${local.ecr_registry}/crowdflow/venue:${var.image_tag}"
+      container_port             = 8082
+      target_group_arn           = module.alb.target_group_arns["venue"]
+      cpu                        = 512
+      memory                     = 1024
+      health_check_grace_seconds = 120
+      environment = {
+        DB_URL                  = module.venue_db.jdbc_url
+        DB_USER                 = module.venue_db.username
+        KAFKA_BOOTSTRAP_SERVERS = module.kafka.bootstrap_brokers
+        # Public keys of auth, read through the ALB (no call to auth per request).
+        AUTH_JWKS_URI        = "http://${module.alb.dns_name}/.well-known/jwks.json"
+        CORS_ALLOWED_ORIGINS = join(",", var.cors_allowed_origins)
+      }
+      secrets = {
+        DB_PASSWORD = "${module.venue_db.secret_arn}:password::"
+      }
+    }
+  }
 }
 
 module "ecs" {
@@ -238,21 +231,17 @@ resource "aws_secretsmanager_secret_version" "auth" {
   })
 }
 
-# --- venue: Supabase (the PaaS of requirement 6) ----------------------------
-resource "aws_secretsmanager_secret" "venue" {
-  count = local.deploy_venue ? 1 : 0
+# --- venue: its own RDS PostgreSQL instance (database per service) --------
+module "venue_db" {
+  source = "../../modules/database"
 
-  name                    = "${local.name}/venue"
-  description             = "venue: Supabase database password"
-  recovery_window_in_days = 0
-  tags                    = { Service = "venue" }
-}
+  name          = "${local.name}-venue"
+  vpc_id        = module.qa_network.vpc_id
+  subnet_ids    = module.qa_network.private_subnet_ids
+  database_name = "venue"
 
-resource "aws_secretsmanager_secret_version" "venue" {
-  count = local.deploy_venue ? 1 : 0
-
-  secret_id     = aws_secretsmanager_secret.venue[0].id
-  secret_string = jsonencode({ dbPassword = var.venue_database.password })
+  allowed_security_group_ids = { ecs = module.ecs.security_group_id }
+  allowed_cidrs              = { bastion = local.account.hub_cidr }
 }
 
 # --- Events: Amazon MSK -----------------------------------------------------

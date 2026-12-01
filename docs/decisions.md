@@ -101,9 +101,8 @@ keeps state uses a managed service:
 
 | Kind | Service | Microservices |
 |---|---|---|
-| Relational | RDS PostgreSQL | auth, notification, data-collector |
+| Relational | RDS PostgreSQL | auth, venue, notification, data-collector |
 | Relational read model | Aurora PostgreSQL | analytics |
-| Relational PaaS | Supabase | venue (the requirements ask for one PaaS) |
 | Key-value | DynamoDB | camera, prediction, alert, report, assistant |
 | Cache | ElastiCache Redis | density |
 | History | S3 + Athena | data-collector |
@@ -117,10 +116,13 @@ for local development and CI tests.
 of being our job. auth and venue are relational because they need unique constraints and
 transactions (the outbox of ADR-2 is written in the same transaction as the change).
 
-**QA vs Prod.** Requirement 12 (RDS, Aurora, DynamoDB and the rest) applies to Prod. In QA, to
-stay within the Learner Lab budget, the relational services share one RDS instance with one
-database each, which still gives every service its own database (ADR-5). In Prod each one gets
-its own instance.
+**Allowed engines.** Only DynamoDB, PostgreSQL and MongoDB are allowed, so venue moved from
+Supabase (first chosen as the PaaS of requirement 6) to RDS PostgreSQL. How requirement 6 (a PaaS)
+is met is still to be confirmed with the engineer; Elastic Beanstalk (n8n) is the candidate.
+
+**Instances.** Each relational service gets its own small RDS instance (`db.t3.micro`), in QA too:
+the database name is created with the instance, so no extra tooling is needed to create databases,
+and each service stays fully independent (ADR-5).
 
 ## ADR-10. Roles follow the use case diagram
 

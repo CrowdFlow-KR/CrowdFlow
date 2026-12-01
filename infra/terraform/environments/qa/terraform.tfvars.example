@@ -10,10 +10,3 @@ ssh_allowed_cidrs    = ["0.0.0.0/0"] # replace with "YOUR.PUBLIC.IP/32"
 
 admin_email = "admin@crowdflow.qa"
 
-# Supabase database of venue (requirement 6, PaaS). In the Supabase project:
-# Connect > "Session pooler" (IPv4). Leave commented to deploy everything except venue.
-# venue_database = {
-#   jdbc_url = "jdbc:postgresql://aws-0-us-east-1.pooler.supabase.com:5432/postgres"
-#   username = "postgres.<project-ref>"
-#   password = "<database password>"
-# }

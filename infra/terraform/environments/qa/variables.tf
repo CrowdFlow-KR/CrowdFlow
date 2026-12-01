@@ -48,17 +48,3 @@ variable "cors_allowed_origins" {
   default     = ["http://localhost:5173", "http://localhost:4173", "app://crowdflow", "https://localhost", "capacitor://localhost"]
 }
 
-variable "venue_database" {
-  description = <<-EOT
-    Supabase database of venue. Use the "Session pooler" connection of the project (IPv4):
-    jdbc_url = "jdbc:postgresql://aws-0-us-east-1.pooler.supabase.com:5432/postgres", username = "postgres.<project-ref>".
-    Leave null to deploy everything except venue.
-  EOT
-  type = object({
-    jdbc_url = string
-    username = string
-    password = string
-  })
-  default   = null
-  sensitive = true
-}

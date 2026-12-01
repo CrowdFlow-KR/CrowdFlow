@@ -29,15 +29,15 @@ variables {
   image_tag      = "abc123"
 }
 
-run "without_supabase_only_auth_is_deployed" {
+run "auth_and_venue_are_deployed" {
   command = plan
 
   # Tests run in the "default" workspace, which the check rightly flags.
   expect_failures = [check.known_account]
 
   assert {
-    condition     = keys(local.services) == ["auth"]
-    error_message = "venue must not be deployed until its Supabase database is configured"
+    condition     = keys(local.services) == ["auth", "venue"]
+    error_message = "auth and venue run on ECS"
   }
 }
 
@@ -110,7 +110,7 @@ run "alb_routes_each_api_to_its_service" {
   }
 }
 
-run "with_supabase_venue_is_deployed_with_kafka_and_jwks" {
+run "venue_uses_its_own_rds_kafka_and_the_jwks_of_auth" {
   command = plan
 
   # Tests run in the "default" workspace, which the check rightly flags.
@@ -139,17 +139,26 @@ run "with_supabase_venue_is_deployed_with_kafka_and_jwks" {
     }
   }
 
-  variables {
-    venue_database = {
-      jdbc_url = "jdbc:postgresql://aws-0-us-east-1.pooler.supabase.com:5432/postgres"
-      username = "postgres.abcdefghijkl"
-      password = "not-a-real-password"
+  override_module {
+    target = module.venue_db
+    outputs = {
+      jdbc_url          = "jdbc:postgresql://crowdflow-qa-venue-db.example.us-east-1.rds.amazonaws.com:5432/venue"
+      username          = "crowdflow"
+      secret_arn        = "arn:aws:secretsmanager:us-east-1:123456789012:secret:crowdflow-qa-venue/db"
+      address           = "crowdflow-qa-venue-db.example.us-east-1.rds.amazonaws.com"
+      port              = 5432
+      security_group_id = "sg-venue-db"
     }
   }
 
   assert {
-    condition     = contains(keys(local.services), "venue")
-    error_message = "venue must be deployed when its database is configured"
+    condition     = local.services.venue.environment.DB_URL == "jdbc:postgresql://crowdflow-qa-venue-db.example.us-east-1.rds.amazonaws.com:5432/venue"
+    error_message = "venue uses its own RDS database"
+  }
+
+  assert {
+    condition     = local.services.venue.secrets.DB_PASSWORD == "arn:aws:secretsmanager:us-east-1:123456789012:secret:crowdflow-qa-venue/db:password::"
+    error_message = "venue reads its RDS password from Secrets Manager"
   }
 
   assert {
@@ -164,7 +173,7 @@ run "with_supabase_venue_is_deployed_with_kafka_and_jwks" {
 
   assert {
     condition     = !contains(keys(local.services.venue.environment), "DB_PASSWORD")
-    error_message = "the Supabase password must come from Secrets Manager"
+    error_message = "the database password must come from Secrets Manager"
   }
 }
 
