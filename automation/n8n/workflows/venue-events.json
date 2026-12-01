@@ -37,7 +37,7 @@
       "notes": "Idempotent consumer: event_id is the primary key, so an event that was already processed inserts nothing and returns no row, which stops the flow here.",
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO venue_event_audit (event_id, event_type, venue_id, occurred_at, summary, payload)\nSELECT (e->>'eventId')::uuid,\n       e->>'type',\n       (e->>'venueId')::uuid,\n       (e->>'occurredAt')::timestamptz,\n       CASE e->>'type'\n         WHEN 'VENUE_CREATED' THEN format('Venue \"%s\" created with capacity %s', e->'data'->>'name', e->'data'->>'capacity')\n         WHEN 'ZONE_ADDED' THEN format('Zone \"%s\" added with capacity %s (alert at %s%%)', e->'data'->>'name', e->'data'->>'capacity', e->'data'->>'alertThresholdPercent')\n         WHEN 'EXIT_ADDED' THEN format('Exit \"%s\" added, %s cm wide', e->'data'->>'name', e->'data'->>'widthCm')\n         WHEN 'VENUE_DELETED' THEN 'Venue deleted'\n         ELSE 'Unknown event'\n       END,\n       e\nFROM (SELECT $1::jsonb AS e) AS input\nON CONFLICT (event_id) DO NOTHING\nRETURNING event_id, event_type, venue_id, summary;",
+        "query": "INSERT INTO venue_event_audit (event_id, event_type, venue_id, occurred_at, summary, payload)\nSELECT (e->>'eventId')::uuid,\n       e->>'type',\n       (e->>'venueId')::uuid,\n       (e->>'occurredAt')::timestamptz,\n       CASE e->>'type'\n         WHEN 'VENUE_CREATED' THEN format('Venue \"%s\" created with capacity %s', e->'data'->>'name', e->'data'->>'capacity')\n         WHEN 'ZONE_ADDED' THEN format('Zone \"%s\" added with capacity %s in %s m2 (alert at %s%%)', e->'data'->>'name', e->'data'->>'capacity', e->'data'->>'areaSquareMeters', e->'data'->>'alertThresholdPercent')\n         WHEN 'EXIT_ADDED' THEN format('Exit \"%s\" added, %s people per minute', e->'data'->>'name', e->'data'->>'capacityPerMinute')\n         WHEN 'CONNECTION_ADDED' THEN format('Zones connected: %s m long, %s m wide', e->'data'->>'distanceMeters', e->'data'->>'widthMeters')\n         WHEN 'VENUE_DELETED' THEN 'Venue deleted'\n         ELSE 'Unknown event'\n       END,\n       e\nFROM (SELECT $1::jsonb AS e) AS input\nON CONFLICT (event_id) DO NOTHING\nRETURNING event_id, event_type, venue_id, summary;",
         "options": {
           "queryReplacement": "={{ JSON.stringify($json) }}"
         }
@@ -105,6 +105,22 @@
             },
             {
               "renameOutput": true,
+              "outputKey": "Zones connected",
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "b6b0f7a2-0001-4c11-8a01-000000000005",
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "CONNECTION_ADDED",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ]
+              }
+            },
+            {
+              "renameOutput": true,
               "outputKey": "Venue deleted",
               "conditions": {
                 "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
@@ -150,11 +166,20 @@
       "parameters": {}
     },
     {
+      "id": "6f1d1c3e-0001-4a10-9a01-000000000008",
+      "name": "Remind to run the route check",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [800, 480],
+      "notes": "Business process: after the zone graph changes, the venue manager should run GET /api/venues/{id}/route-check (RF-10). Replace with a notification once the channel is chosen.",
+      "parameters": {}
+    },
+    {
       "id": "6f1d1c3e-0001-4a10-9a01-000000000007",
       "name": "Notify venue deletion (channel pending)",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
-      "position": [800, 480],
+      "position": [800, 600],
       "parameters": {}
     }
   ],
@@ -170,6 +195,7 @@
         [{ "node": "New venue: nothing else to do", "type": "main", "index": 0 }],
         [{ "node": "Notify venue manager (channel pending)", "type": "main", "index": 0 }],
         [{ "node": "Exit registered: nothing else to do", "type": "main", "index": 0 }],
+        [{ "node": "Remind to run the route check", "type": "main", "index": 0 }],
         [{ "node": "Notify venue deletion (channel pending)", "type": "main", "index": 0 }]
       ]
     }
