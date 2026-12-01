@@ -73,13 +73,14 @@ change another.
 over HTTPS through API Gateway. Lab credentials expire every few hours, which is why the
 release workflow is manual.
 
-## ADR-7. Maven parent POM now, Turborepo later
+## ADR-7. Maven parent POM for Java, Turborepo with pnpm for the frontends
 
 **Decision.** Java services share `services/pom.xml` (versions, test stack, coverage rules).
-The JavaScript frontends will use Turborepo with pnpm when they start.
+The frontends are a pnpm workspace (`apps/*`, `packages/*`) driven by Turborepo.
 
 **Why.** One command builds and tests every Java service, and versions are defined once.
-Turborepo is not added before there is frontend code to manage (YAGNI).
+Turborepo runs typecheck, tests and builds in dependency order (core, then ui, then the apps) and
+skips what did not change. It was added with the first frontend code, not before (YAGNI).
 
 ## ADR-8. Rotating refresh tokens, stored as hashes
 
@@ -131,3 +132,21 @@ SUPER_ADMIN and VENUE_ADMIN; every role can read.
 **Why.** They are the actors of the use case diagram and RF-04. The first version used generic
 ADMIN/OPERATOR/VIEWER roles; Flyway migration V2 of auth maps them (ADMIN to SUPER_ADMIN,
 OPERATOR and VIEWER to EMERGENCY_OPERATOR).
+
+## ADR-11. MVVM frontends: one UI for web, desktop and mobile
+
+**Decision.** The frontends follow MVVM. `packages/core` holds the **models** (API types, HTTP client,
+session, repositories) and the **view models** (one per screen: state plus commands, no React).
+`packages/ui` holds the **views** (React), which only render the view model state and call its
+commands. The web (Vite), desktop (Electron) and mobile (Capacitor) apps render the same UI; each
+one only supplies its backend URLs and where to keep the refresh token.
+
+**Why.** Requirement 16 asks for MVVM in the frontend. The view models hold every rule (validation,
+role checks, token renewal), so they are tested with plain unit tests, and the three platforms
+cannot drift apart. Capacitor and Electron run a web build, so one React codebase covers all three.
+
+**Security.** The access token lives only in memory. The refresh token is stored per platform:
+localStorage on the web, encrypted with the OS keychain (Electron `safeStorage`) on desktop and
+Capacitor Preferences on mobile. Electron runs with `contextIsolation` and `sandbox`, serves the
+UI from `app://crowdflow` (an origin allowed in CORS, unlike `file://`) and exposes only three
+token calls to the page.

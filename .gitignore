@@ -30,3 +30,12 @@ infra/terraform/accounts/*.env
 # Test reports (uploaded as CI artifacts)
 tests/load/results/
 tests/e2e/results/
+
+# Frontend (pnpm + Turborepo)
+node_modules/
+.turbo/
+dist/
+dist-electron/
+coverage/
+apps/mobile/android/
+apps/mobile/ios/

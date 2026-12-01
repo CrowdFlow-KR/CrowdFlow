@@ -5,7 +5,8 @@ Cameras estimate how many people are in each zone of a venue; when a zone gets c
 limit, CrowdFlow raises alerts and guides the evacuation.
 
 The system is planned as 13 microservices on AWS. This repository is the monorepo for all of them.
-Implemented so far: **auth**, **venue** and the **n8n** automation of venue events.
+Implemented so far: **auth**, **venue**, the **n8n** automation of venue events, and the web,
+desktop and mobile apps for both services.
 
 ## Repository layout
 
@@ -15,7 +16,9 @@ services/            Java microservices (Maven multi-module, parent services/pom
   venue/             venues, zones, exits; publishes venue.changed (transactional outbox)
   <others>/          planned services (empty for now)
 automation/n8n/      n8n workflows (consume venue.changed, audit log)
-apps/                frontends: web, mobile, desktop (planned)
+apps/                web (React + Vite), desktop (Electron), mobile (Capacitor)
+packages/core/       models and view models (MVVM), shared by every app
+packages/ui/         React views, shared by every app
 infra/terraform/     AWS infrastructure, one Terraform workspace per Learner Lab account
 deploy/local/        files used by docker compose (database init)
 tests/e2e/           Postman collection, run with Newman
@@ -43,6 +46,20 @@ docker compose up -d --build --wait
 Log in with `POST /api/auth/login` using `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env`, then send
 `Authorization: Bearer <token>` to venue.
 
+## Frontend (web, desktop, mobile)
+
+Requirements: Node 22+ and pnpm (`corepack enable`). Turborepo runs each task in dependency order.
+
+```bash
+pnpm install
+pnpm dev:web                 # http://localhost:5173, against the services of docker compose
+pnpm dev:desktop             # Electron window
+pnpm ci                      # typecheck + unit tests + build of every package
+```
+
+See [apps/README.md](apps/README.md) for the architecture, the mobile build and how to point the apps
+at AWS QA.
+
 ## Tests
 
 | Type | Tool | Where | Command |
@@ -51,6 +68,7 @@ Log in with `POST /api/auth/login` using `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `
 | Functional | Testcontainers (PostgreSQL, Kafka) | `services/*/src/test/**/*IT.java` | `mvn -B verify` |
 | End-to-end | Postman + Newman | `tests/e2e/` | see [tests/e2e/README.md](tests/e2e/README.md) |
 | Load | k6 | `tests/load/` | see [tests/load/README.md](tests/load/README.md) |
+| Frontend unit | Vitest, Testing Library | `packages/*/test/` | `pnpm test` |
 
 Unit and functional tests, from `services/`, without installing Java:
 
@@ -73,8 +91,8 @@ In Git Bash on Windows, set `MSYS_NO_PATHCONV=1` before `docker run` commands.
 | `qa` | AWS QA | all checks below |
 | `main` | AWS Prod | all checks below |
 
-Every pull request runs `ci.yml` (unit + functional tests, coverage, Terraform fmt/validate, only for
-the parts that changed) and `qa-tests.yml` (full stack with e2e tests in Newman and load tests in k6).
+Every pull request runs `ci.yml` (unit + functional tests, coverage, Terraform fmt/validate/test,
+frontend typecheck/tests/build, only for the parts that changed) and `qa-tests.yml` (full stack with e2e tests in Newman and load tests in k6).
 
 Work goes `feature/CF-<ticket>-<name>` → `dev` → `qa` → `main`, always through pull requests.
 `release.yml` builds the images and pushes them to ECR; it is started by hand because the
@@ -86,4 +104,5 @@ AWS Academy Learner Lab credentials expire every few hours.
 - [docs/design-principles.md](docs/design-principles.md): SOLID, DRY, KISS/YAGNI, coupling and cohesion, with examples from the code
 - [services/auth/README.md](services/auth/README.md), [services/venue/README.md](services/venue/README.md)
 - [automation/n8n/README.md](automation/n8n/README.md)
+- [apps/README.md](apps/README.md)
 - [infra/terraform/README.md](infra/terraform/README.md)

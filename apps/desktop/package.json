@@ -1,0 +1,28 @@
+{
+  "name": "@crowdflow/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CrowdFlow desktop app (Electron)",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "vite build && tsc -p tsconfig.electron.json && electron .",
+    "build": "vite build && tsc -p tsconfig.electron.json",
+    "start": "electron .",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit"
+  },
+  "dependencies": {
+    "@crowdflow/core": "workspace:*",
+    "@crowdflow/ui": "workspace:*",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.1",
+    "@types/react": "18.3.12",
+    "@types/react-dom": "18.3.1",
+    "@vitejs/plugin-react": "4.3.4",
+    "electron": "33.2.1",
+    "typescript": "5.6.3",
+    "vite": "5.4.11"
+  }
+}

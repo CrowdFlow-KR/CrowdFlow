@@ -1,0 +1,20 @@
+{
+  "name": "crowdflow",
+  "private": true,
+  "packageManager": "pnpm@9.15.4",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "dev:web": "turbo run dev --filter=@crowdflow/web",
+    "dev:desktop": "turbo run dev --filter=@crowdflow/desktop",
+    "ci": "turbo run typecheck test build"
+  },
+  "devDependencies": {
+    "turbo": "2.3.3",
+    "typescript": "5.6.3"
+  }
+}
