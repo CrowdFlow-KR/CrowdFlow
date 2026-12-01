@@ -131,6 +131,10 @@ resource "aws_lb_target_group_attachment" "web" {
 # auth and venue -> RDS PostgreSQL (one instance each). Kafka runs as a container (MSK is blocked).
 # ---------------------------------------------------------------------------
 locals {
+  # The web app is served by the API Gateway itself: behind the ALB the services see another Host,
+  # so Spring treats those calls as cross-origin and the gateway origin must be allowed too.
+  cors_allowed_origins = join(",", concat(var.cors_allowed_origins, [module.api_gateway.endpoint]))
+
   ecr_registry = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.region}.amazonaws.com"
 
   services = {
@@ -145,7 +149,7 @@ locals {
         DB_URL               = module.auth_db.jdbc_url
         DB_USER              = module.auth_db.username
         ADMIN_EMAIL          = var.admin_email
-        CORS_ALLOWED_ORIGINS = join(",", var.cors_allowed_origins)
+        CORS_ALLOWED_ORIGINS = local.cors_allowed_origins
       }
       secrets = {
         DB_PASSWORD     = "${module.auth_db.secret_arn}:password::"
@@ -167,7 +171,7 @@ locals {
         KAFKA_BOOTSTRAP_SERVERS = module.kafka.bootstrap_brokers
         # Public keys of auth, read through the ALB (no call to auth per request).
         AUTH_JWKS_URI        = "http://${module.alb.dns_name}/.well-known/jwks.json"
-        CORS_ALLOWED_ORIGINS = join(",", var.cors_allowed_origins)
+        CORS_ALLOWED_ORIGINS = local.cors_allowed_origins
       }
       secrets = {
         DB_PASSWORD = "${module.venue_db.secret_arn}:password::"
