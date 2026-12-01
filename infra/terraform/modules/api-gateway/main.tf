@@ -1,5 +1,5 @@
 # Single public entry point (HTTP API):
-#   ANY /{proxy+}   -> ALB (HTTP proxy) -> ECS / EC2 targets
+#   ANY /, ANY /{proxy+} -> ALB (HTTP proxy) -> ECS / EC2 targets
 #   <lambda routes> -> Lambda functions
 
 resource "aws_apigatewayv2_api" "this" {
@@ -48,6 +48,21 @@ resource "aws_apigatewayv2_route" "alb" {
   api_id    = aws_apigatewayv2_api.this.id
   route_key = "ANY /{proxy+}"
   target    = "integrations/${aws_apigatewayv2_integration.alb.id}"
+}
+
+# "/{proxy+}" does not match the bare root, where the web app starts.
+resource "aws_apigatewayv2_integration" "alb_root" {
+  api_id               = aws_apigatewayv2_api.this.id
+  integration_type     = "HTTP_PROXY"
+  integration_method   = "ANY"
+  integration_uri      = "http://${var.alb_dns_name}/"
+  timeout_milliseconds = 29000
+}
+
+resource "aws_apigatewayv2_route" "alb_root" {
+  api_id    = aws_apigatewayv2_api.this.id
+  route_key = "ANY /"
+  target    = "integrations/${aws_apigatewayv2_integration.alb_root.id}"
 }
 
 # --- Lambda routes ---

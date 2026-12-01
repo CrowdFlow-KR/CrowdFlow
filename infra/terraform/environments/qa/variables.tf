@@ -29,3 +29,28 @@ variable "ssh_allowed_cidrs" {
   type        = list(string)
   default     = ["0.0.0.0/0"]
 }
+
+variable "image_tag" {
+  description = "Tag of the service images in ECR (the git commit SHA pushed by push-images.sh or release.yml)"
+  type        = string
+  default     = "latest-build"
+}
+
+variable "admin_email" {
+  description = "Email of the first Super Admin created by auth (its password is generated and kept in Secrets Manager)"
+  type        = string
+  default     = "admin@crowdflow.qa"
+}
+
+variable "cors_allowed_origins" {
+  description = "Origins of the web, desktop and mobile apps allowed to call the APIs"
+  type        = list(string)
+  default     = ["http://localhost:5173", "http://localhost:4173", "app://crowdflow", "https://localhost", "capacitor://localhost"]
+}
+
+
+variable "web_image_tag" {
+  description = "Tag of crowdflow/web in ECR (built from apps/web by push-images.sh)"
+  type        = string
+  default     = "latest-build"
+}

@@ -10,6 +10,14 @@ terraform {
       source  = "hashicorp/archive"
       version = "~> 2.4"
     }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.6"
+    }
+    tls = {
+      source  = "hashicorp/tls"
+      version = "~> 4.0"
+    }
   }
 
   # Local state, one file per workspace (terraform.tfstate.d/<account>). S3 backend: CF-72.
@@ -19,7 +27,7 @@ provider "aws" {
   region = var.region
 
   # Refuses to run if the pasted credentials belong to another lab account.
-  allowed_account_ids = terraform.workspace == "default" ? null : [var.aws_account_id]
+  allowed_account_ids = [var.aws_account_id]
 
   default_tags {
     tags = {

@@ -55,7 +55,7 @@ config/        security (JWKS from auth, CORS), topic, OpenAPI
 
 | Variable | Default |
 |---|---|
-| `DB_URL`, `DB_USER`, `DB_PASSWORD` | local PostgreSQL (Supabase in the cloud) |
+| `DB_URL`, `DB_USER`, `DB_PASSWORD` | local PostgreSQL (RDS PostgreSQL in AWS) |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` (Amazon MSK in the cloud) |
 | `AUTH_JWKS_URI` | `http://localhost:8081/.well-known/jwks.json` |
 | `JWT_ISSUER` | `crowdflow-auth` |

@@ -23,7 +23,8 @@ cat > "$credentials" <<EOF
     "type": "postgres",
     "data": {
       "host": "${AUDIT_DB_HOST}", "port": ${AUDIT_DB_PORT}, "database": "${AUDIT_DB_NAME}",
-      "user": "${AUDIT_DB_USER}", "password": "${AUDIT_DB_PASSWORD}", "ssl": "disable"
+      "user": "${AUDIT_DB_USER}", "password": "${AUDIT_DB_PASSWORD}",
+      "ssl": "${AUDIT_DB_SSL:-disable}", "allowUnauthorizedCerts": true
     }
   }
 ]

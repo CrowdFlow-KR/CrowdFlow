@@ -43,3 +43,9 @@ apps/mobile/ios/
 # Desktop installers (electron-builder)
 apps/desktop/release/
 apps/mobile/.expo/
+
+# Lock files belong to the environments that apply, not to reusable modules (created by terraform test)
+infra/terraform/modules/**/.terraform.lock.hcl
+
+# Playwright MCP snapshots (may contain secrets)
+.playwright-mcp/

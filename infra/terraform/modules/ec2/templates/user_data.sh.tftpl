@@ -15,6 +15,13 @@ apt-get update -y
 apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 systemctl enable --now docker
 usermod -aG docker ubuntu
+%{ if ecr_registry != "" ~}
+
+# --- Private images from ECR: the credential helper uses the instance role, no keys on disk ---
+apt-get install -y amazon-ecr-credential-helper
+mkdir -p /root/.docker
+echo '{ "credHelpers": { "${ecr_registry}": "ecr-login" } }' > /root/.docker/config.json
+%{ endif ~}
 
 # --- App container (not published; only reachable through the proxy) ---
 docker network create app-net

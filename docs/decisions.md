@@ -102,13 +102,12 @@ keeps state uses a managed service:
 
 | Kind | Service | Microservices |
 |---|---|---|
-| Relational | RDS PostgreSQL | auth, notification, data-collector |
+| Relational | RDS PostgreSQL | auth, venue, notification, data-collector |
 | Relational read model | Aurora PostgreSQL | analytics |
-| Relational PaaS | Supabase | venue (the requirements ask for one PaaS) |
 | Key-value | DynamoDB | camera, prediction, alert, report, assistant |
 | Cache | ElastiCache Redis | density |
 | History | S3 + Athena | data-collector |
-| Messaging | Amazon MSK (Kafka), Amazon MQ (RabbitMQ) | all |
+| Messaging | Kafka (Amazon MSK where allowed; an ECS Fargate container in the Learner Lab), Amazon MQ (RabbitMQ) | all |
 | Secrets | Secrets Manager | all |
 
 n8n runs on Elastic Beanstalk. docker compose (PostgreSQL, Kafka and n8n in containers) is only
@@ -118,10 +117,18 @@ for local development and CI tests.
 of being our job. auth and venue are relational because they need unique constraints and
 transactions (the outbox of ADR-2 is written in the same transaction as the change).
 
-**QA vs Prod.** Requirement 12 (RDS, Aurora, DynamoDB and the rest) applies to Prod. In QA, to
-stay within the Learner Lab budget, the relational services share one RDS instance with one
-database each, which still gives every service its own database (ADR-5). In Prod each one gets
-its own instance.
+**Allowed engines.** Only DynamoDB, PostgreSQL and MongoDB are allowed, so venue moved from
+Supabase (first chosen as the PaaS of requirement 6) to RDS PostgreSQL. How requirement 6 (a PaaS)
+is met is still to be confirmed with the engineer; Elastic Beanstalk (n8n) is the candidate.
+
+**Kafka in the Learner Lab.** The lab denies every Amazon MSK call, so QA runs the same
+`apache/kafka` image as docker compose as a single-broker ECS service behind an internal Network Load Balancer (Cloud Map is also blocked).
+Its storage is ephemeral; nothing is lost on a restart because venue keeps each event in its outbox
+(ADR-2) and topics are created again on first use.
+
+**Instances.** Each relational service gets its own small RDS instance (`db.t3.micro`), in QA too:
+the database name is created with the instance, so no extra tooling is needed to create databases,
+and each service stays fully independent (ADR-5).
 
 ## ADR-10. Roles follow the use case diagram
 

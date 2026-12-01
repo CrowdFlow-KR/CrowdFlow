@@ -3,16 +3,16 @@
 services:
   terraform:
     image: hashicorp/terraform:1.9.8
-    working_dir: /workspace/environments/${TF_ENV:-qa}
+    # The whole repository is mounted: some stacks package files from outside infra/ (n8n workflows).
+    working_dir: /repo/infra/terraform/environments/${TF_ENV:-qa}
     volumes:
-      - .:/workspace
+      - ../..:/repo
     env_file:
-      # Legacy single-account .env is only kept to destroy the first QA stack.
-      - ${TF_ACCOUNT_ENV:-.env}
+      - ${TF_ACCOUNT_ENV:?run Terraform through tf.sh}
 
   # Only for "./tf.sh <account> whoami": shows which AWS account the credentials belong to.
   aws:
     image: amazon/aws-cli:2.17.0
     env_file:
-      - ${TF_ACCOUNT_ENV:-.env}
+      - ${TF_ACCOUNT_ENV:?run Terraform through tf.sh}
     profiles: ["tools"]

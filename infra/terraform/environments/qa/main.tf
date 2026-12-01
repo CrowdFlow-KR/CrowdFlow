@@ -73,11 +73,19 @@ module "alb" {
       target_type = "instance"
       health_path = "/healthz"
     }
-    echo = {
-      port          = 5678
+    auth = {
+      port          = 8081
       target_type   = "ip"
-      path_patterns = ["/echo", "/echo/*"]
+      health_path   = "/actuator/health/readiness"
+      path_patterns = ["/api/auth/*", "/.well-known/*"]
       priority      = 10
+    }
+    venue = {
+      port          = 8082
+      target_type   = "ip"
+      health_path   = "/actuator/health/readiness"
+      path_patterns = ["/api/venues", "/api/venues/*"]
+      priority      = 20
     }
   }
 }
@@ -95,9 +103,10 @@ module "web" {
   key_name             = var.key_name
   iam_instance_profile = var.iam_instance_profile
 
-  app_image = "hashicorp/http-echo:1.0.0"
-  app_args  = "-listen=:5678 -text=\"Hello from EC2 behind the Nginx reverse proxy\""
-  app_port  = 5678
+  # The web app (apps/web), served from the same origin as the API: no CORS for the browser.
+  app_image    = "${local.ecr_registry}/crowdflow/web:${var.web_image_tag}"
+  app_port     = 8080
+  ecr_registry = local.ecr_registry
 
   ingress_rules = {
     "HTTP from the ALB" = {
@@ -118,8 +127,59 @@ resource "aws_lb_target_group_attachment" "web" {
 }
 
 # ---------------------------------------------------------------------------
-# Containers: ECS Fargate Spot
+# Microservices: ECS Fargate (Spot in QA). State lives in managed services (ADR-9):
+# auth and venue -> RDS PostgreSQL (one instance each). Kafka runs as a container (MSK is blocked).
 # ---------------------------------------------------------------------------
+locals {
+  # The web app is served by the API Gateway itself: behind the ALB the services see another Host,
+  # so Spring treats those calls as cross-origin and the gateway origin must be allowed too.
+  cors_allowed_origins = join(",", concat(var.cors_allowed_origins, [module.api_gateway.endpoint]))
+
+  ecr_registry = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.region}.amazonaws.com"
+
+  services = {
+    auth = {
+      image                      = "${local.ecr_registry}/crowdflow/auth:${var.image_tag}"
+      container_port             = 8081
+      target_group_arn           = module.alb.target_group_arns["auth"]
+      cpu                        = 512
+      memory                     = 1024
+      health_check_grace_seconds = 120
+      environment = {
+        DB_URL               = module.auth_db.jdbc_url
+        DB_USER              = module.auth_db.username
+        ADMIN_EMAIL          = var.admin_email
+        CORS_ALLOWED_ORIGINS = local.cors_allowed_origins
+      }
+      secrets = {
+        DB_PASSWORD     = "${module.auth_db.secret_arn}:password::"
+        ADMIN_PASSWORD  = "${aws_secretsmanager_secret.auth.arn}:adminPassword::"
+        JWT_PRIVATE_KEY = "${aws_secretsmanager_secret.auth.arn}:jwtPrivateKey::"
+        JWT_PUBLIC_KEY  = "${aws_secretsmanager_secret.auth.arn}:jwtPublicKey::"
+      }
+    }
+    venue = {
+      image                      = "${local.ecr_registry}/crowdflow/venue:${var.image_tag}"
+      container_port             = 8082
+      target_group_arn           = module.alb.target_group_arns["venue"]
+      cpu                        = 512
+      memory                     = 1024
+      health_check_grace_seconds = 120
+      environment = {
+        DB_URL                  = module.venue_db.jdbc_url
+        DB_USER                 = module.venue_db.username
+        KAFKA_BOOTSTRAP_SERVERS = module.kafka.bootstrap_brokers
+        # Public keys of auth, read through the ALB (no call to auth per request).
+        AUTH_JWKS_URI        = "http://${module.alb.dns_name}/.well-known/jwks.json"
+        CORS_ALLOWED_ORIGINS = local.cors_allowed_origins
+      }
+      secrets = {
+        DB_PASSWORD = "${module.venue_db.secret_arn}:password::"
+      }
+    }
+  }
+}
+
 module "ecs" {
   source = "../../modules/ecs"
 
@@ -128,18 +188,134 @@ module "ecs" {
   subnet_ids            = module.qa_network.public_subnet_ids
   alb_security_group_id = module.alb.security_group_id
   task_role_arn         = data.aws_iam_role.lab.arn
+  region                = var.region
+  services              = local.services
 
-  services = {
-    echo = {
-      image            = "hashicorp/http-echo:1.0.0"
-      command          = ["-listen=:5678", "-text=Hello from ECS Fargate Spot"]
-      container_port   = 5678
-      target_group_arn = module.alb.target_group_arns["echo"]
-    }
-  }
-
-  # The target group must be attached to the listener before the service registers tasks.
+  # The target groups must be attached to the listener before the services register tasks.
   depends_on = [module.alb]
+}
+
+# --- auth: RDS PostgreSQL in the private subnets ---------------------------
+module "auth_db" {
+  source = "../../modules/database"
+
+  name          = "${local.name}-auth"
+  vpc_id        = module.qa_network.vpc_id
+  subnet_ids    = module.qa_network.private_subnet_ids
+  database_name = "auth"
+
+  allowed_security_group_ids = { ecs = module.ecs.security_group_id }
+  # Admins reach it with an SSH tunnel through the bastion (hub VPC, over the Transit Gateway).
+  allowed_cidrs = { bastion = local.account.hub_cidr }
+}
+
+# Application secrets of auth: first Super Admin and the RS256 key pair that signs the tokens.
+resource "random_password" "admin" {
+  length  = 24
+  special = false
+}
+
+resource "tls_private_key" "jwt" {
+  algorithm = "RSA"
+  rsa_bits  = 2048
+}
+
+resource "aws_secretsmanager_secret" "auth" {
+  name                    = "${local.name}/auth"
+  description             = "auth: bootstrap Super Admin password and JWT signing keys"
+  recovery_window_in_days = 0 # QA: can be recreated right after a destroy
+  tags                    = { Service = "auth" }
+}
+
+resource "aws_secretsmanager_secret_version" "auth" {
+  secret_id = aws_secretsmanager_secret.auth.id
+  secret_string = jsonencode({
+    adminPassword = random_password.admin.result
+    jwtPrivateKey = tls_private_key.jwt.private_key_pem_pkcs8
+    jwtPublicKey  = tls_private_key.jwt.public_key_pem
+  })
+}
+
+# --- venue: its own RDS PostgreSQL instance (database per service) --------
+module "venue_db" {
+  source = "../../modules/database"
+
+  name          = "${local.name}-venue"
+  vpc_id        = module.qa_network.vpc_id
+  subnet_ids    = module.qa_network.private_subnet_ids
+  database_name = "venue"
+
+  allowed_security_group_ids = { ecs = module.ecs.security_group_id }
+  allowed_cidrs              = { bastion = local.account.hub_cidr }
+}
+
+# --- Events: Kafka on ECS Fargate (MSK is not allowed in the Learner Lab) ---
+module "kafka" {
+  source = "../../modules/messaging"
+
+  name                       = local.name
+  vpc_id                     = module.qa_network.vpc_id
+  subnet_ids                 = module.qa_network.public_subnet_ids
+  lb_subnet_ids              = module.qa_network.private_subnet_ids
+  cluster_arn                = module.ecs.cluster_arn
+  execution_role_arn         = data.aws_iam_role.lab.arn
+  region                     = var.region
+  allowed_security_group_ids = { ecs = module.ecs.security_group_id, n8n = module.n8n.security_group_id }
+}
+
+# ---------------------------------------------------------------------------
+# n8n on Elastic Beanstalk (PaaS, requirements 6 and 20). It consumes venue.changed from Kafka;
+# its own data and the audit log live in the "automation" RDS database (ADR-4, ADR-9).
+# ---------------------------------------------------------------------------
+module "automation_db" {
+  source = "../../modules/database"
+
+  name          = "${local.name}-automation"
+  vpc_id        = module.qa_network.vpc_id
+  subnet_ids    = module.qa_network.private_subnet_ids
+  database_name = "automation"
+
+  allowed_security_group_ids = { n8n = module.n8n.security_group_id }
+  allowed_cidrs              = { bastion = local.account.hub_cidr }
+}
+
+resource "random_id" "n8n_encryption_key" {
+  byte_length = 32
+}
+
+locals {
+  n8n_dir = "${path.root}/../../../../automation/n8n"
+}
+
+module "n8n" {
+  source = "../../modules/elastic-beanstalk"
+
+  name             = "${local.name}-n8n"
+  description      = "CrowdFlow automation: reacts to venue.changed events"
+  vpc_id           = module.qa_network.vpc_id
+  subnet_ids       = module.qa_network.public_subnet_ids
+  instance_type    = "t3.small"
+  instance_profile = var.iam_instance_profile
+  service_role_arn = data.aws_iam_role.lab.arn
+
+  files = merge(
+    {
+      "docker-compose.yml" = file("${local.n8n_dir}/aws/docker-compose.yml")
+      "import.sh"          = file("${local.n8n_dir}/import.sh")
+      "automation.sql"     = file("${path.root}/../../../../deploy/local/postgres/automation.sql")
+    },
+    { for f in fileset("${local.n8n_dir}/workflows", "*.json") : "workflows/${f}" => file("${local.n8n_dir}/workflows/${f}") },
+  )
+
+  environment = {
+    N8N_ENCRYPTION_KEY = random_id.n8n_encryption_key.hex
+    KAFKA_BROKERS      = module.kafka.bootstrap_brokers
+    AUDIT_DB_HOST      = module.automation_db.address
+    AUDIT_DB_PORT      = tostring(module.automation_db.port)
+    AUDIT_DB_NAME      = "automation"
+    AUDIT_DB_USER      = module.automation_db.username
+    AUDIT_DB_PASSWORD  = module.automation_db.password
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -179,7 +355,7 @@ module "ecr" {
 
   prefix = "crowdflow"
   services = [
-    "auth", "venue", "camera", "detection", "density", "data-collector", "analytics",
+    "web", "auth", "venue", "camera", "detection", "density", "data-collector", "analytics",
     "prediction", "evacuation", "alert", "notification", "report", "assistant",
   ]
 }
