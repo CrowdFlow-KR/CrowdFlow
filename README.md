@@ -16,9 +16,9 @@ services/            Java microservices (Maven multi-module, parent services/pom
   venue/             venues, zones, exits; publishes venue.changed (transactional outbox)
   <others>/          planned services (empty for now)
 automation/n8n/      n8n workflows (consume venue.changed, audit log)
-apps/                web (React + Vite), desktop (Electron), mobile (Capacitor)
+apps/                web (React + Vite), desktop (Electron), mobile (React Native / Expo)
 packages/core/       models and view models (MVVM), shared by every app
-packages/ui/         React views, shared by every app
+packages/ui/         React DOM views, shared by web and desktop
 infra/terraform/     AWS infrastructure, one Terraform workspace per Learner Lab account
 deploy/local/        files used by docker compose (database init)
 tests/e2e/           Postman collection, run with Newman
@@ -54,11 +54,12 @@ Requirements: Node 22+ and pnpm (`corepack enable`). Turborepo runs each task in
 pnpm install
 pnpm dev:web                 # http://localhost:5173, against the services of docker compose
 pnpm dev:desktop             # Electron window
+pnpm dev:mobile              # Expo dev server (Android emulator or Expo Go)
 pnpm ci                      # typecheck + unit tests + build of every package
 ```
 
-See [apps/README.md](apps/README.md) for the architecture, the mobile build and how to point the apps
-at AWS QA.
+See [apps/README.md](apps/README.md) for the architecture, the desktop installer, the mobile build and
+how to point the apps at AWS QA.
 
 ## Tests
 
@@ -68,7 +69,7 @@ at AWS QA.
 | Functional | Testcontainers (PostgreSQL, Kafka) | `services/*/src/test/**/*IT.java` | `mvn -B verify` |
 | End-to-end | Postman + Newman | `tests/e2e/` | see [tests/e2e/README.md](tests/e2e/README.md) |
 | Load | k6 | `tests/load/` | see [tests/load/README.md](tests/load/README.md) |
-| Frontend unit | Vitest, Testing Library | `packages/*/test/` | `pnpm test` |
+| Frontend unit | Vitest, Jest (jest-expo), Testing Library | `packages/*/test/`, `apps/mobile/test/` | `pnpm test` |
 
 Unit and functional tests, from `services/`, without installing Java:
 

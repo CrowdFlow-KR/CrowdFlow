@@ -1,6 +1,6 @@
 # CrowdFlow apps (web, desktop, mobile)
 
-One React UI, three platforms. Requirements covered so far: RF-01, RF-03, RF-04, RF-05 (auth) and
+Three apps on one MVVM core. Requirements covered so far: RF-01, RF-03, RF-04, RF-05 (auth) and
 RF-06, RF-08, RF-09, RF-10 (venue). Roles decide what each screen shows (ADR-10).
 
 | Screen | Super Admin | Venue Administrator | Emergency Operator |
@@ -16,36 +16,51 @@ packages/core   Model      types, HttpClient (renews the token once on a 401), S
                            UserRepository, VenueRepository, permissions
                 ViewModel  SessionViewModel, LoginViewModel, VenueListViewModel,
                            VenueDetailViewModel, UserAdminViewModel (state + commands, no React)
-packages/ui     View       React screens; useViewModel() subscribes a view to its view model
-apps/web        Vite                 refresh token in localStorage
-apps/desktop    Electron             refresh token encrypted with the OS keychain (safeStorage)
-apps/mobile     Capacitor (Android)  refresh token in Capacitor Preferences
+packages/ui     View (web) React DOM screens, shared by web and desktop
+apps/web        React + Vite, served by Nginx    refresh token in localStorage
+apps/desktop    Electron desktop app              refresh token encrypted with the OS keychain
+apps/mobile     React Native (Expo), native views refresh token in Keychain / Keystore (expo-secure-store)
 ```
 
-Each app only calls `createServices({ authUrl, venueUrl, tokenStorage })` and renders `<CrowdFlowApp>`.
+The view models are written once. Web and desktop render them with React DOM (`packages/ui`);
+mobile renders the same view models with native React Native components (`apps/mobile/src/screens`).
+
+### Desktop (Electron)
+
+A desktop application, not a website in a window:
+- native menu with shortcuts: `Ctrl+1` venues, `Ctrl+2` users, `Alt+←/→` back and forward, zoom, full screen;
+- one instance only (a second launch focuses the open window), size and position remembered;
+- UI bundled inside the app and served from `app://crowdflow` (allowed in CORS), `contextIsolation` and
+  `sandbox` on, DevTools only in development builds, links to other sites open in the system browser;
+- installer for Windows (NSIS), macOS (dmg) and Linux (AppImage) with electron-builder.
+
+### Mobile (React Native)
+
+Native screens (React Navigation native stack), light and dark themes, numeric keyboards on numeric
+fields, confirmation dialog before deleting a venue. Android package `ec.edu.uce.crowdflow`.
 
 ## Backend URLs
 
-| Where | `VITE_AUTH_URL` | `VITE_VENUE_URL` |
-|---|---|---|
-| Local (docker compose) | `http://localhost:8081` | `http://localhost:8082` |
-| AWS QA | API Gateway endpoint (`./tf.sh qa-1 output api_endpoint`) | same as auth |
-| Android emulator, local backend | `http://10.0.2.2:8081` | `http://10.0.2.2:8082` |
+| App | Variables | Local (docker compose) | AWS QA |
+|---|---|---|---|
+| web (dev) | `VITE_AUTH_URL`, `VITE_VENUE_URL` | `http://localhost:8081`, `:8082` (default) | API Gateway endpoint |
+| web (image) | none | | same origin: the API Gateway serves the web and the API |
+| desktop | `VITE_AUTH_URL`, `VITE_VENUE_URL` | default | API Gateway endpoint |
+| mobile | `EXPO_PUBLIC_AUTH_URL`, `EXPO_PUBLIC_VENUE_URL` | `http://10.0.2.2:8081`, `:8082` (Android emulator) | API Gateway endpoint |
 
-Copy `.env.example` to `.env` in the app folder, or set the variables when building.
-The origins of the three apps are in the CORS allow list of auth and venue
-(`http://localhost:5173`, `:4173`, `app://crowdflow`, `https://localhost`, `capacitor://localhost`).
+The API Gateway endpoint is `./tf.sh qa-1 output api_endpoint` (in `infra/terraform`); when only the
+auth variable is set, venue uses the same URL. Copy `.env.example` to `.env` in the app folder.
 
 ## Commands (from the repository root)
 
 ```bash
 pnpm install
-pnpm dev:web                                    # http://localhost:5173
-pnpm dev:desktop                                # builds and opens the Electron window
-pnpm --filter @crowdflow/mobile android:add     # once: creates apps/mobile/android (git-ignored)
-pnpm --filter @crowdflow/mobile android:sync    # build + copy into the Android project
-pnpm --filter @crowdflow/mobile android:open    # open in Android Studio to run or build the APK
-pnpm ci                                         # typecheck + tests + build of every package
+pnpm dev:web                                   # http://localhost:5173
+pnpm dev:desktop                               # builds and opens the Electron window
+pnpm dev:mobile                                # Expo dev server: scan the QR with Expo Go, or press "a" for Android
+pnpm --filter @crowdflow/desktop package       # installer in apps/desktop/release/
+pnpm --filter @crowdflow/mobile android        # native Android build (needs Android Studio / SDK)
+pnpm ci                                        # typecheck + tests + build of every package
 ```
 
 The web image (`apps/web/Dockerfile`, Nginx on port 8080 with `/healthz`) calls the API on its own
@@ -57,11 +72,13 @@ origin, because in AWS the same API Gateway serves the web (EC2 behind the ALB) 
 | Package | What | Tool |
 |---|---|---|
 | `packages/core` | session, token renewal, every view model and its validation | Vitest (coverage ≥ 80%) |
-| `packages/ui` | screens rendered with a fake backend: login, roles, venues, layout, users | Vitest + Testing Library (≥ 70%) |
+| `packages/ui` | web screens with a fake backend: login, roles, venues, layout, users | Vitest + Testing Library (≥ 70%) |
+| `apps/mobile` | native screens with the same fake backend, secure token storage | Jest (jest-expo) + RN Testing Library (≥ 70% lines) |
+| `apps/mobile` build | the Android JavaScript bundle compiles (Metro + Hermes) | `expo export` |
 
 They run in CI (`ci.yml`, job "Frontend") on every pull request that touches `apps/` or `packages/`.
 
 ## Next
 
-Heat map (RF-19), alerts over WebSocket (RF-27, RNF-03), emergency mode (RF-25), floor plans (RF-07),
-packaging the desktop app (electron-builder) and browser end-to-end tests (Playwright).
+Heat map (RF-19), alerts over WebSocket (RF-27, RNF-03) with desktop and push notifications,
+emergency mode (RF-25), floor plans (RF-07), browser end-to-end tests (Playwright).

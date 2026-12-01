@@ -137,16 +137,18 @@ OPERATOR and VIEWER to EMERGENCY_OPERATOR).
 
 **Decision.** The frontends follow MVVM. `packages/core` holds the **models** (API types, HTTP client,
 session, repositories) and the **view models** (one per screen: state plus commands, no React).
-`packages/ui` holds the **views** (React), which only render the view model state and call its
-commands. The web (Vite), desktop (Electron) and mobile (Capacitor) apps render the same UI; each
-one only supplies its backend URLs and where to keep the refresh token.
+`packages/ui` holds the **views** for web and desktop (React DOM), and `apps/mobile` the native views
+(React Native with Expo). Views only render the view model state and call its commands. Each app only
+supplies its backend URLs and where to keep the refresh token.
 
 **Why.** Requirement 16 asks for MVVM in the frontend. The view models hold every rule (validation,
 role checks, token renewal), so they are tested with plain unit tests, and the three platforms
-cannot drift apart. Capacitor and Electron run a web build, so one React codebase covers all three.
+cannot drift apart. Mobile uses React Native instead of a web view in a native shell (Capacitor): native
+components, navigation and secure storage, with the same view models. The desktop app is an Electron
+application with a native menu, shortcuts, single instance and an installer, rendering the web views.
 
 **Security.** The access token lives only in memory. The refresh token is stored per platform:
-localStorage on the web, encrypted with the OS keychain (Electron `safeStorage`) on desktop and
-Capacitor Preferences on mobile. Electron runs with `contextIsolation` and `sandbox`, serves the
+localStorage on the web, encrypted with the OS keychain (Electron `safeStorage`) on desktop and in the
+iOS Keychain / Android Keystore (`expo-secure-store`) on mobile. Electron runs with `contextIsolation` and `sandbox`, serves the
 UI from `app://crowdflow` (an origin allowed in CORS, unlike `file://`) and exposes only three
 token calls to the page.

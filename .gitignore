@@ -39,3 +39,7 @@ dist-electron/
 coverage/
 apps/mobile/android/
 apps/mobile/ios/
+
+# Desktop installers (electron-builder)
+apps/desktop/release/
+apps/mobile/.expo/
