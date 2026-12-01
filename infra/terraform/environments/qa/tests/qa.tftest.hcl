@@ -1,0 +1,176 @@
+# Plan-level tests of the QA environment. Providers are mocked, so they run in CI without AWS
+# credentials:  terraform init -backend=false && terraform test
+# They check the rules we rely on (security, routing, secrets), not AWS itself.
+
+mock_provider "aws" {
+  mock_data "aws_availability_zones" {
+    defaults = { names = ["us-east-1a", "us-east-1b"] }
+  }
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "123456789012" }
+  }
+  mock_data "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::123456789012:role/LabRole" }
+  }
+  mock_resource "aws_secretsmanager_secret" {
+    defaults = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:mock" }
+  }
+  mock_resource "aws_lb_target_group" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/mock/1" }
+  }
+}
+
+mock_provider "archive" {}
+mock_provider "random" {}
+mock_provider "tls" {}
+
+variables {
+  aws_account_id = "123456789012"
+  image_tag      = "abc123"
+}
+
+run "without_supabase_only_auth_is_deployed" {
+  command = plan
+
+  # Tests run in the "default" workspace, which the check rightly flags.
+  expect_failures = [check.known_account]
+
+  assert {
+    condition     = keys(local.services) == ["auth"]
+    error_message = "venue must not be deployed until its Supabase database is configured"
+  }
+}
+
+run "auth_reads_its_secrets_from_secrets_manager" {
+  command = plan
+
+  # Tests run in the "default" workspace, which the check rightly flags.
+  expect_failures = [check.known_account]
+
+  assert {
+    condition     = alltrue([for name in ["DB_PASSWORD", "ADMIN_PASSWORD", "JWT_PRIVATE_KEY", "JWT_PUBLIC_KEY"] : contains(keys(local.services.auth.secrets), name)])
+    error_message = "auth must receive its passwords and keys as ECS secrets"
+  }
+
+  assert {
+    condition     = length(setintersection(keys(local.services.auth.environment), ["DB_PASSWORD", "ADMIN_PASSWORD", "JWT_PRIVATE_KEY"])) == 0
+    error_message = "secrets must never be plain environment variables"
+  }
+
+  assert {
+    condition     = local.services.auth.image == "123456789012.dkr.ecr.us-east-1.amazonaws.com/crowdflow/auth:abc123"
+    error_message = "auth must run the image of this account's ECR with the requested tag"
+  }
+}
+
+run "auth_uses_its_rds_database" {
+  command = plan
+
+  # The RDS address is only known after apply; pin the module outputs to test the wiring.
+  override_module {
+    target = module.auth_db
+    outputs = {
+      jdbc_url          = "jdbc:postgresql://crowdflow-qa-auth-db.example.us-east-1.rds.amazonaws.com:5432/auth"
+      username          = "crowdflow"
+      secret_arn        = "arn:aws:secretsmanager:us-east-1:123456789012:secret:crowdflow-qa-auth/db"
+      address           = "crowdflow-qa-auth-db.example.us-east-1.rds.amazonaws.com"
+      port              = 5432
+      security_group_id = "sg-db"
+    }
+  }
+
+  # Tests run in the "default" workspace, which the check rightly flags.
+  expect_failures = [check.known_account]
+
+  assert {
+    condition     = local.services.auth.environment.DB_URL == "jdbc:postgresql://crowdflow-qa-auth-db.example.us-east-1.rds.amazonaws.com:5432/auth"
+    error_message = "auth must use its own database on RDS"
+  }
+
+  assert {
+    condition     = local.services.auth.secrets.DB_PASSWORD == "arn:aws:secretsmanager:us-east-1:123456789012:secret:crowdflow-qa-auth/db:password::"
+    error_message = "the RDS password comes from the secret the database module created"
+  }
+
+  assert {
+    condition     = local.services.auth.health_check_grace_seconds >= 60
+    error_message = "Spring Boot needs time to start before the ALB health check counts"
+  }
+}
+
+run "alb_routes_each_api_to_its_service" {
+  command = plan
+
+  # Tests run in the "default" workspace, which the check rightly flags.
+  expect_failures = [check.known_account]
+
+  assert {
+    condition     = contains(keys(module.alb.target_group_arns), "auth") && contains(keys(module.alb.target_group_arns), "venue")
+    error_message = "the ALB needs a target group per service"
+  }
+}
+
+run "with_supabase_venue_is_deployed_with_kafka_and_jwks" {
+  command = plan
+
+  # Tests run in the "default" workspace, which the check rightly flags.
+  expect_failures = [check.known_account]
+
+  # ALB DNS and MSK brokers are only known after apply; pin the module outputs to test the wiring.
+  override_module {
+    target = module.alb
+    outputs = {
+      dns_name          = "crowdflow-qa-alb-123.us-east-1.elb.amazonaws.com"
+      security_group_id = "sg-alb"
+      target_group_arns = {
+        web   = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/1"
+        auth  = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/auth/1"
+        venue = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/venue/1"
+      }
+    }
+  }
+
+  override_module {
+    target = module.kafka
+    outputs = {
+      bootstrap_brokers = "b-1.kafka.example:9092,b-2.kafka.example:9092"
+      security_group_id = "sg-kafka"
+      cluster_arn       = "arn:aws:kafka:us-east-1:123456789012:cluster/crowdflow/1"
+    }
+  }
+
+  variables {
+    venue_database = {
+      jdbc_url = "jdbc:postgresql://aws-0-us-east-1.pooler.supabase.com:5432/postgres"
+      username = "postgres.abcdefghijkl"
+      password = "not-a-real-password"
+    }
+  }
+
+  assert {
+    condition     = contains(keys(local.services), "venue")
+    error_message = "venue must be deployed when its database is configured"
+  }
+
+  assert {
+    condition     = local.services.venue.environment.AUTH_JWKS_URI == "http://crowdflow-qa-alb-123.us-east-1.elb.amazonaws.com/.well-known/jwks.json"
+    error_message = "venue must validate tokens with the JWKS of auth"
+  }
+
+  assert {
+    condition     = local.services.venue.environment.KAFKA_BOOTSTRAP_SERVERS == "b-1.kafka.example:9092,b-2.kafka.example:9092"
+    error_message = "venue must publish to MSK"
+  }
+
+  assert {
+    condition     = !contains(keys(local.services.venue.environment), "DB_PASSWORD")
+    error_message = "the Supabase password must come from Secrets Manager"
+  }
+}
+
+run "workspace_outside_tf_sh_is_flagged" {
+  command = plan
+
+  # terraform test runs in the "default" workspace: the check must warn about it.
+  expect_failures = [check.known_account]
+}

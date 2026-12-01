@@ -117,6 +117,17 @@ jobs:
             echo "::endgroup::"
           done
 
+      # Plan-level tests with mocked providers (security, routing and secrets rules), no AWS needed.
+      - name: terraform test
+        run: |
+          for dir in modules/*/ environments/*/; do
+            [ -d "$dir/tests" ] || continue
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" test
+            echo "::endgroup::"
+          done
+
   ci-result:
     name: ci-result
     needs: [services, infra]

@@ -1,6 +1,19 @@
-# Optional overrides. Per-account values (CIDRs, lab number) live in accounts.tf.
+# Copy to terraform.tfvars (git-ignored). Per-account values (CIDRs, lab number) live in accounts.tf.
 region               = "us-east-1"
 instance_type        = "t3.micro"
 key_name             = "vockey"
 iam_instance_profile = "LabInstanceProfile"
 ssh_allowed_cidrs    = ["0.0.0.0/0"] # replace with "YOUR.PUBLIC.IP/32"
+
+# Image tag pushed with ./push-images.sh (the commit SHA). Can also be passed with -var image_tag=...
+# image_tag = "abc123def456"
+
+admin_email = "admin@crowdflow.qa"
+
+# Supabase database of venue (requirement 6, PaaS). In the Supabase project:
+# Connect > "Session pooler" (IPv4). Leave commented to deploy everything except venue.
+# venue_database = {
+#   jdbc_url = "jdbc:postgresql://aws-0-us-east-1.pooler.supabase.com:5432/postgres"
+#   username = "postgres.<project-ref>"
+#   password = "<database password>"
+# }

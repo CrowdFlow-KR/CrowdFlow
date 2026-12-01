@@ -56,3 +56,12 @@ resource "aws_instance" "this" {
 
   tags = { Name = "${var.name}-bastion" }
 }
+
+# Fixed public address: admins and the on-premise backup server (requirement 19) whitelist
+# this IP in their firewalls, so it must survive instance stops and replacements.
+resource "aws_eip" "this" {
+  domain   = "vpc"
+  instance = aws_instance.this.id
+
+  tags = { Name = "${var.name}-bastion" }
+}

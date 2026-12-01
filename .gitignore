@@ -30,3 +30,6 @@ infra/terraform/accounts/*.env
 # Test reports (uploaded as CI artifacts)
 tests/load/results/
 tests/e2e/results/
+
+# Lock files belong to the environments that apply, not to reusable modules (created by terraform test)
+infra/terraform/modules/**/.terraform.lock.hcl
