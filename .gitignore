@@ -49,3 +49,5 @@ infra/terraform/modules/**/.terraform.lock.hcl
 
 # Playwright MCP snapshots (may contain secrets)
 .playwright-mcp/
+apps/desktop/e2e-results/
+apps/desktop/test-results/

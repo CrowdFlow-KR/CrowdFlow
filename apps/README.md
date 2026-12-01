@@ -60,6 +60,8 @@ pnpm dev:desktop                               # builds and opens the Electron w
 pnpm dev:mobile                                # Expo dev server: scan the QR with Expo Go, or press "a" for Android
 pnpm --filter @crowdflow/desktop package       # installer in apps/desktop/release/
 pnpm --filter @crowdflow/mobile android        # native Android build (needs Android Studio / SDK)
+pnpm --filter @crowdflow/mobile build:web      # the native screens in a browser (react-native-web), quick check
+pnpm --filter @crowdflow/desktop e2e           # opens the Electron app and tests it (Playwright)
 pnpm ci                                        # typecheck + tests + build of every package
 ```
 
@@ -75,6 +77,7 @@ origin, because in AWS the same API Gateway serves the web (EC2 behind the ALB) 
 | `packages/ui` | web screens with a fake backend: login, roles, venues, layout, users | Vitest + Testing Library (≥ 70%) |
 | `apps/mobile` | native screens with the same fake backend, secure token storage | Jest (jest-expo) + RN Testing Library (≥ 70% lines) |
 | `apps/mobile` build | the Android JavaScript bundle compiles (Metro + Hermes) | `expo export` |
+| `apps/desktop` e2e | launches the real app: one window on `app://crowdflow`, no Node in the page, native menu, external links blocked; with `E2E_EMAIL`/`E2E_PASSWORD` and `VITE_AUTH_URL` it also signs in against a real backend | Playwright for Electron (local, needs a display) |
 
 They run in CI (`ci.yml`, job "Frontend") on every pull request that touches `apps/` or `packages/`.
 

@@ -9,7 +9,8 @@
     "build": "vite build && tsc -p tsconfig.electron.json",
     "start": "electron .",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
-    "package": "vite build && tsc -p tsconfig.electron.json && electron-builder --publish never"
+    "package": "vite build && tsc -p tsconfig.electron.json && electron-builder --publish never",
+    "e2e": "vite build && tsc -p tsconfig.electron.json && playwright test"
   },
   "dependencies": {
     "@crowdflow/core": "workspace:*",
@@ -25,7 +26,8 @@
     "electron": "33.2.1",
     "typescript": "5.6.3",
     "vite": "5.4.11",
-    "electron-builder": "25.1.8"
+    "electron-builder": "25.1.8",
+    "@playwright/test": "1.49.1"
   },
   "author": "CrowdFlow team",
   "build": {
