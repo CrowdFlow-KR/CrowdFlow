@@ -5,10 +5,15 @@ import { CrowdFlowApp } from '@crowdflow/ui';
 import '@crowdflow/ui/styles.css';
 import { LocalTokenStorage } from './LocalTokenStorage';
 
-// Locally each service has its own port; in AWS both are behind the same API Gateway URL.
+// In AWS the web and both services sit behind the same API Gateway, so a production build calls
+// its own origin ("" = relative URLs, no CORS). In development each service has its own port.
+const fallbackAuth = import.meta.env.PROD ? '' : 'http://localhost:8081';
+const fallbackVenue = import.meta.env.PROD ? '' : 'http://localhost:8082';
+const authUrl = import.meta.env.VITE_AUTH_URL ?? fallbackAuth;
+
 const services = createServices({
-  authUrl: import.meta.env.VITE_AUTH_URL ?? 'http://localhost:8081',
-  venueUrl: import.meta.env.VITE_VENUE_URL ?? import.meta.env.VITE_AUTH_URL ?? 'http://localhost:8082',
+  authUrl,
+  venueUrl: import.meta.env.VITE_VENUE_URL ?? (import.meta.env.VITE_AUTH_URL ? authUrl : fallbackVenue),
   tokenStorage: new LocalTokenStorage(),
 });
 

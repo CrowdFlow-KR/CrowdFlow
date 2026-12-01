@@ -48,8 +48,9 @@ pnpm --filter @crowdflow/mobile android:open    # open in Android Studio to run 
 pnpm ci                                         # typecheck + tests + build of every package
 ```
 
-The web image (`apps/web/Dockerfile`, Nginx on port 8080 with `/healthz`) is built from the
-repository root: `docker build -f apps/web/Dockerfile --build-arg VITE_AUTH_URL=<api> .`
+The web image (`apps/web/Dockerfile`, Nginx on port 8080 with `/healthz`) calls the API on its own
+origin, because in AWS the same API Gateway serves the web (EC2 behind the ALB) and the services.
+`infra/terraform/push-images.sh` builds and pushes it with the service images.
 
 ## Tests
 
