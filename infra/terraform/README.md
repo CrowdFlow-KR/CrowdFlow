@@ -9,7 +9,8 @@ for now QA runs in a single account, `qa-1`.
 ```
 Internet ─> API Gateway (HTTP API, throttling) ─> ALB ─┬─ /api/auth/*, /.well-known/*  ─> ECS Fargate: auth  ─> RDS PostgreSQL (private)
                                                      ├─ /api/venues*                 ─> ECS Fargate: venue ─> RDS PostgreSQL + Kafka (ECS)
-                         └─ /lambda/status ─> Lambda └─ anything else                ─> EC2 + Nginx reverse proxy
+                         └─ /lambda/status ─> Lambda └─ anything else (/, /venues…)  ─> EC2 + Nginx ─> web app (apps/web)
+Kafka (ECS, internal NLB) ─venue.changed─> n8n on Elastic Beanstalk ─> RDS PostgreSQL "automation" (audit log)
 Admins ─SSH─> bastion (Elastic IP, hub VPC) ─Transit Gateway─> QA VPC (EC2, RDS through an SSH tunnel)
 ```
 
@@ -21,6 +22,12 @@ Admins ─SSH─> bastion (Elastic IP, hub VPC) ─Transit Gateway─> QA VPC (E
   them into the containers, they never appear in a task definition.
 - The bastion has an **Elastic IP**: it is the fixed address that admins and the on-premise backup server
   (requirement 19) whitelist. Fargate tasks and the ALB do not need Elastic IPs.
+- The web app is served by the same API Gateway as the API (same origin), from an EC2 that pulls
+  `crowdflow/web` from ECR with its instance role. The gateway origin is in the CORS list of the services,
+  because behind the ALB they see the ALB host.
+- n8n runs on **Elastic Beanstalk** (PaaS) from `automation/n8n/aws/docker-compose.yml`, with its data and
+  the audit log in RDS. The lab denies reading S3 Object Lock settings, so the bundle bucket is created by
+  a CloudFormation stack instead of an `aws_s3_bucket` resource.
 - Every ECS service carries the `Service` tag, rolls back a deployment that never becomes healthy, and
   runs on Fargate Spot in QA.
 
@@ -52,10 +59,10 @@ Credentials expire every ~4 h: paste the three `AWS_*` values again after each l
 ```bash
 cp environments/qa/terraform.tfvars.example environments/qa/terraform.tfvars   # once, optional overrides
 ./tf.sh qa-1 apply -target=module.ecr        # 1. registries first (the images must exist before the services)
-./push-images.sh qa-1                        # 2. build and push auth and venue, tagged with the commit
-./tf.sh qa-1 plan -var image_tag=<tag> -out=qa-1.tfplan
+./push-images.sh qa-1                        # 2. build and push auth, venue and web, tagged with the commit
+./tf.sh qa-1 plan -var image_tag=<tag> -var web_image_tag=<tag> -out=qa-1.tfplan
 ./tf.sh qa-1 apply qa-1.tfplan               # 3. everything else (RDS takes ~10 min the first time)
-./smoke.sh qa-1                              # 4. end-to-end tests against the deployed API Gateway
+./smoke.sh qa-1                              # 4. end-to-end tests against the API Gateway and n8n
 ./tf.sh qa-1 output test_urls
 ./tf.sh qa-1 output -raw admin_password      # first Super Admin
 ./tf.sh qa-1 destroy                         # at the end of every lab session
@@ -76,7 +83,7 @@ and run in CI (`ci.yml`) together with `terraform fmt` and `validate`:
 cd modules/database && terraform init -backend=false && terraform test
 ```
 
-Test files: `modules/{database,ecs,bastion}/tests`, `environments/qa/tests`.
+Test files: `modules/{database,ecs,bastion,messaging,elastic-beanstalk}/tests`, `environments/qa/tests`.
 
 ## Layout
 
@@ -88,6 +95,6 @@ accounts/           <account>.env credentials (git-ignored) and the example file
 environments/qa     QA stack; per-account values in accounts.tf
 environments/prod   Prod stack (CF-78)
 modules/            network, transit-gateway, bastion, load-balancer, ec2, ecs, lambda, api-gateway,
-                    ecr, database (RDS), messaging (Kafka on ECS)
+                    ecr, database (RDS), messaging (Kafka on ECS), elastic-beanstalk
 functions/          Lambda sources
 ```
