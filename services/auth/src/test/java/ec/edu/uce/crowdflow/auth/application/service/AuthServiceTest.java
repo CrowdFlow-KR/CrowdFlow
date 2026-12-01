@@ -3,135 +3,134 @@ package ec.edu.uce.crowdflow.auth.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ec.edu.uce.crowdflow.auth.application.port.in.RegisterUserUseCase.RegisterUserCommand;
-import ec.edu.uce.crowdflow.auth.application.port.out.PasswordHasher;
-import ec.edu.uce.crowdflow.auth.application.port.out.TokenIssuer;
-import ec.edu.uce.crowdflow.auth.application.port.out.UserRepository;
+import ec.edu.uce.crowdflow.auth.application.port.in.AuthenticateUserUseCase.AuthTokens;
 import ec.edu.uce.crowdflow.auth.domain.exception.InvalidCredentialsException;
-import ec.edu.uce.crowdflow.auth.domain.exception.UserAlreadyExistsException;
-import ec.edu.uce.crowdflow.auth.domain.exception.WeakPasswordException;
+import ec.edu.uce.crowdflow.auth.domain.exception.InvalidRefreshTokenException;
 import ec.edu.uce.crowdflow.auth.domain.model.Role;
 import ec.edu.uce.crowdflow.auth.domain.model.User;
-import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Tests the use cases with in-memory adapters: no Spring, no database. */
+/** Login, refresh and logout with in-memory adapters: no Spring, no database. */
 class AuthServiceTest {
 
-    private final InMemoryUsers users = new InMemoryUsers();
-    private AuthService service;
+    private final InMemoryAdapters.Users users = new InMemoryAdapters.Users();
+    private final InMemoryAdapters.RefreshTokens refreshTokens = new InMemoryAdapters.RefreshTokens();
+    private final InMemoryAdapters.MutableClock clock =
+            new InMemoryAdapters.MutableClock(Instant.parse("2026-11-30T10:00:00Z"));
+    private AuthService auth;
+    private User ana;
 
     @BeforeEach
     void setUp() {
-        PasswordHasher hasher = new PasswordHasher() {
-            public String hash(String raw) {
-                return "hashed:" + raw;
-            }
-
-            public boolean matches(String raw, String hash) {
-                return hash.equals("hashed:" + raw);
-            }
-        };
-        TokenIssuer issuer = user -> new TokenIssuer.AccessToken("token-for-" + user.email(), 3600);
-        Clock clock = Clock.fixed(Instant.parse("2026-11-30T10:00:00Z"), ZoneOffset.UTC);
-        service = new AuthService(users, hasher, issuer, clock);
+        auth = new AuthService(users, InMemoryAdapters.PLAIN_HASHER, InMemoryAdapters.FAKE_ISSUER, refreshTokens,
+                clock, Duration.ofDays(7));
+        ana = users.save(User.create("ana@uce.edu.ec", "hashed:secret-123", "Ana Torres",
+                Set.of(Role.EMERGENCY_OPERATOR), clock.instant()));
     }
 
     @Test
-    void registersUserWithNormalizedEmailAndHashedPassword() {
-        User user = service.register(command(" Ana@UCE.edu.ec ", "secret-123"));
+    void loginReturnsAccessAndRefreshTokens() {
+        AuthTokens tokens = auth.authenticate("ana@uce.edu.ec", "secret-123");
 
-        assertThat(user.email()).isEqualTo("ana@uce.edu.ec");
-        assertThat(user.passwordHash()).isEqualTo("hashed:secret-123");
-        assertThat(user.roles()).containsExactly(Role.OPERATOR);
+        assertThat(tokens.accessToken()).isEqualTo("access-for-ana@uce.edu.ec");
+        assertThat(tokens.refreshToken()).hasSizeGreaterThan(40);
+        assertThat(tokens.refreshExpiresInSeconds()).isEqualTo(Duration.ofDays(7).toSeconds());
     }
 
     @Test
-    void rejectsDuplicateEmail() {
-        service.register(command("ana@uce.edu.ec", "secret-123"));
+    void refreshTokenIsStoredOnlyAsHash() {
+        AuthTokens tokens = auth.authenticate("ana@uce.edu.ec", "secret-123");
 
-        assertThatThrownBy(() -> service.register(command("ANA@uce.edu.ec", "other-pass")))
-                .isInstanceOf(UserAlreadyExistsException.class);
-    }
-
-    @Test
-    void rejectsShortPassword() {
-        assertThatThrownBy(() -> service.register(command("ana@uce.edu.ec", "short")))
-                .isInstanceOf(WeakPasswordException.class);
-    }
-
-    @Test
-    void issuesTokenForValidCredentials() {
-        service.register(command("ana@uce.edu.ec", "secret-123"));
-
-        TokenIssuer.AccessToken token = service.authenticate("ana@uce.edu.ec", "secret-123");
-
-        assertThat(token.value()).isEqualTo("token-for-ana@uce.edu.ec");
-    }
-
-    @Test
-    void rejectsWrongPasswordAndUnknownUserWithTheSameError() {
-        service.register(command("ana@uce.edu.ec", "secret-123"));
-
-        assertThatThrownBy(() -> service.authenticate("ana@uce.edu.ec", "wrong-pass"))
-                .isInstanceOf(InvalidCredentialsException.class);
-        assertThatThrownBy(() -> service.authenticate("nobody@uce.edu.ec", "secret-123"))
-                .isInstanceOf(InvalidCredentialsException.class);
-    }
-
-    @Test
-    void rejectsMissingPassword() {
-        assertThatThrownBy(() -> service.register(command("ana@uce.edu.ec", null)))
-                .isInstanceOf(WeakPasswordException.class);
-    }
-
-    @Test
-    void inactiveUserCannotLogIn() {
-        User user = service.register(command("ana@uce.edu.ec", "secret-123"));
-        users.save(new User(user.id(), user.email(), user.passwordHash(), user.fullName(), user.roles(), false,
-                user.createdAt()));
-
-        assertThatThrownBy(() -> service.authenticate("ana@uce.edu.ec", "secret-123"))
-                .isInstanceOf(InvalidCredentialsException.class);
+        assertThat(refreshTokens.byHash).hasSize(1).doesNotContainKey(tokens.refreshToken());
+        assertThat(refreshTokens.byHash.keySet().iterator().next()).hasSize(64);
     }
 
     @Test
     void loginEmailIsCaseInsensitive() {
-        service.register(command("ana@uce.edu.ec", "secret-123"));
-
-        assertThat(service.authenticate("  ANA@uce.edu.ec", "secret-123").value())
-                .isEqualTo("token-for-ana@uce.edu.ec");
+        assertThat(auth.authenticate("  ANA@uce.edu.ec", "secret-123").accessToken())
+                .isEqualTo("access-for-ana@uce.edu.ec");
     }
 
-    private static RegisterUserCommand command(String email, String password) {
-        return new RegisterUserCommand(email, password, "Ana Torres", Set.of(Role.OPERATOR));
+    @Test
+    void wrongPasswordAndUnknownUserGetTheSameError() {
+        assertThatThrownBy(() -> auth.authenticate("ana@uce.edu.ec", "wrong-pass"))
+                .isInstanceOf(InvalidCredentialsException.class);
+        assertThatThrownBy(() -> auth.authenticate("nobody@uce.edu.ec", "secret-123"))
+                .isInstanceOf(InvalidCredentialsException.class);
     }
 
-    private static final class InMemoryUsers implements UserRepository {
-        private final Map<String, User> byEmail = new HashMap<>();
+    @Test
+    void disabledUserCannotLogIn() {
+        users.save(ana.update(null, null, false));
 
-        public Optional<User> findByEmail(String email) {
-            return Optional.ofNullable(byEmail.get(email));
-        }
+        assertThatThrownBy(() -> auth.authenticate("ana@uce.edu.ec", "secret-123"))
+                .isInstanceOf(InvalidCredentialsException.class);
+    }
 
-        public boolean existsByEmail(String email) {
-            return byEmail.containsKey(email);
-        }
+    @Test
+    void refreshRotatesTheToken() {
+        AuthTokens first = auth.authenticate("ana@uce.edu.ec", "secret-123");
 
-        public long count() {
-            return byEmail.size();
-        }
+        AuthTokens second = auth.refresh(first.refreshToken());
 
-        public User save(User user) {
-            byEmail.put(user.email(), user);
-            return user;
-        }
+        assertThat(second.refreshToken()).isNotEqualTo(first.refreshToken());
+        assertThat(second.accessToken()).isEqualTo("access-for-ana@uce.edu.ec");
+        assertThat(refreshTokens.openSessions(ana.id())).isEqualTo(1);
+    }
+
+    @Test
+    void reusingAnOldRefreshTokenClosesEverySession() {
+        AuthTokens first = auth.authenticate("ana@uce.edu.ec", "secret-123");
+        AuthTokens second = auth.refresh(first.refreshToken());
+
+        assertThatThrownBy(() -> auth.refresh(first.refreshToken())).isInstanceOf(InvalidRefreshTokenException.class);
+
+        assertThat(refreshTokens.openSessions(ana.id())).isZero();
+        assertThatThrownBy(() -> auth.refresh(second.refreshToken()))
+                .isInstanceOf(InvalidRefreshTokenException.class);
+    }
+
+    @Test
+    void expiredRefreshTokenIsRejected() {
+        AuthTokens tokens = auth.authenticate("ana@uce.edu.ec", "secret-123");
+        clock.advance(Duration.ofDays(7));
+
+        assertThatThrownBy(() -> auth.refresh(tokens.refreshToken())).isInstanceOf(InvalidRefreshTokenException.class);
+    }
+
+    @Test
+    void unknownOrBlankRefreshTokenIsRejected() {
+        assertThatThrownBy(() -> auth.refresh("not-a-token")).isInstanceOf(InvalidRefreshTokenException.class);
+        assertThatThrownBy(() -> auth.refresh(" ")).isInstanceOf(InvalidRefreshTokenException.class);
+    }
+
+    @Test
+    void disabledUserCannotRefresh() {
+        AuthTokens tokens = auth.authenticate("ana@uce.edu.ec", "secret-123");
+        users.save(ana.update(null, null, false));
+
+        assertThatThrownBy(() -> auth.refresh(tokens.refreshToken())).isInstanceOf(InvalidRefreshTokenException.class);
+    }
+
+    @Test
+    void logoutEndsTheSession() {
+        AuthTokens tokens = auth.authenticate("ana@uce.edu.ec", "secret-123");
+
+        auth.logout(tokens.refreshToken());
+
+        assertThat(refreshTokens.openSessions(ana.id())).isZero();
+        assertThatThrownBy(() -> auth.refresh(tokens.refreshToken())).isInstanceOf(InvalidRefreshTokenException.class);
+    }
+
+    @Test
+    void logoutIgnoresUnknownTokens() {
+        auth.logout("unknown");
+        auth.logout(null);
+
+        assertThat(refreshTokens.byHash).isEmpty();
     }
 }

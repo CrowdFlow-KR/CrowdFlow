@@ -23,7 +23,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * Functional test: the whole service over HTTP against a real PostgreSQL (Testcontainers).
- * Flyway creates the schema and the bootstrap admin is created on startup, as in production.
+ * Flyway creates the schema and the bootstrap Super Admin is created on startup, as in production.
  */
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
@@ -49,28 +49,27 @@ class AuthApiIT {
     private ObjectMapper json;
 
     @Test
-    void flywayAppliedTheMigrations() {
+    void flywayAppliedEveryMigration() {
         Integer applied = jdbc.queryForObject(
-                "SELECT count(*) FROM flyway_schema_history WHERE success AND version = '1'", Integer.class);
+                "SELECT count(*) FROM flyway_schema_history WHERE success AND version IN ('1', '2')", Integer.class);
 
-        assertThat(applied).isEqualTo(1);
+        assertThat(applied).isEqualTo(2);
     }
 
     @Test
-    void adminLogsInAndGetsAnRs256TokenWithRoles() throws Exception {
+    void superAdminLogsInAndGetsAnRs256TokenWithRoles() throws Exception {
         ResponseEntity<JsonNode> response = login(ADMIN_EMAIL, ADMIN_PASSWORD);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         String token = response.getBody().get("accessToken").asText();
-        assertThat(response.getBody().get("tokenType").asText()).isEqualTo("Bearer");
+        assertThat(response.getBody().get("refreshToken").asText()).isNotBlank();
 
         JsonNode header = decodePart(token, 0);
         JsonNode claims = decodePart(token, 1);
         assertThat(header.get("alg").asText()).isEqualTo("RS256");
         assertThat(header.get("kid").asText()).isEqualTo("crowdflow-auth-1");
         assertThat(claims.get("iss").asText()).isEqualTo("crowdflow-auth");
-        assertThat(claims.get("email").asText()).isEqualTo(ADMIN_EMAIL);
-        assertThat(claims.get("roles").get(0).asText()).isEqualTo("ADMIN");
+        assertThat(claims.get("roles").get(0).asText()).isEqualTo("SUPER_ADMIN");
     }
 
     @Test
@@ -94,25 +93,77 @@ class AuthApiIT {
     }
 
     @Test
-    void adminCreatesViewerAndViewerCannotCreateUsers() {
-        Map<String, Object> viewer = Map.of("email", "Viewer.One@crowdflow.test", "password", "viewer-pass-1",
-                "fullName", "Viewer One", "roles", new String[] {"VIEWER"});
+    void refreshRotatesAndDetectsReuse() {
+        String first = login(ADMIN_EMAIL, ADMIN_PASSWORD).getBody().get("refreshToken").asText();
+
+        ResponseEntity<JsonNode> refreshed = refresh(first);
+        assertThat(refreshed.getStatusCode()).isEqualTo(HttpStatus.OK);
+        String second = refreshed.getBody().get("refreshToken").asText();
+        assertThat(second).isNotEqualTo(first);
+
+        // The first token was already used: reuse closes every session, including the second one.
+        assertThat(refresh(first).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(refresh(second).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM refresh_tokens WHERE token_hash = ?", Integer.class,
+                first)).isZero(); // only the hash is stored
+    }
+
+    @Test
+    void logoutEndsTheSession() {
+        String refreshToken = login(ADMIN_EMAIL, ADMIN_PASSWORD).getBody().get("refreshToken").asText();
+
+        ResponseEntity<Void> logout = http.postForEntity("/api/auth/logout", Map.of("refreshToken", refreshToken),
+                Void.class);
+
+        assertThat(logout.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(refresh(refreshToken).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void superAdminManagesUsersAndOtherRolesCannot() {
+        Map<String, Object> operator = Map.of("email", "Operator.One@crowdflow.test", "password", "operator-pass-1",
+                "fullName", "Operator One", "roles", new String[] {"EMERGENCY_OPERATOR"});
 
         ResponseEntity<JsonNode> created = http.postForEntity("/api/auth/users",
-                new HttpEntity<>(viewer, bearer(adminToken())), JsonNode.class);
+                new HttpEntity<>(operator, bearer(adminToken())), JsonNode.class);
         assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        assertThat(created.getBody().get("email").asText()).isEqualTo("viewer.one@crowdflow.test");
+        assertThat(created.getBody().get("email").asText()).isEqualTo("operator.one@crowdflow.test");
+        String operatorId = created.getBody().get("id").asText();
 
-        ResponseEntity<JsonNode> duplicate = http.postForEntity("/api/auth/users",
-                new HttpEntity<>(viewer, bearer(adminToken())), JsonNode.class);
-        assertThat(duplicate.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(http.postForEntity("/api/auth/users", new HttpEntity<>(operator, bearer(adminToken())),
+                JsonNode.class).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
 
-        String viewerToken = login("viewer.one@crowdflow.test", "viewer-pass-1").getBody().get("accessToken").asText();
-        Map<String, Object> another = Map.of("email", "x@crowdflow.test", "password", "another-pass",
-                "fullName", "X", "roles", new String[] {"ADMIN"});
-        ResponseEntity<String> forbidden = http.postForEntity("/api/auth/users",
-                new HttpEntity<>(another, bearer(viewerToken)), String.class);
-        assertThat(forbidden.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        ResponseEntity<JsonNode> list = http.exchange("/api/auth/users", HttpMethod.GET,
+                new HttpEntity<>(bearer(adminToken())), JsonNode.class);
+        assertThat(list.getBody().findValuesAsText("email")).contains(ADMIN_EMAIL, "operator.one@crowdflow.test");
+
+        String operatorToken = login("operator.one@crowdflow.test", "operator-pass-1").getBody()
+                .get("accessToken").asText();
+        assertThat(http.exchange("/api/auth/users", HttpMethod.GET, new HttpEntity<>(bearer(operatorToken)),
+                String.class).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        // Promote to venue administrator, then disable: login and refresh stop working.
+        String operatorRefresh = login("operator.one@crowdflow.test", "operator-pass-1").getBody()
+                .get("refreshToken").asText();
+        ResponseEntity<JsonNode> promoted = patch("/api/auth/users/" + operatorId,
+                Map.of("roles", new String[] {"VENUE_ADMIN"}));
+        assertThat(promoted.getBody().get("roles").get(0).asText()).isEqualTo("VENUE_ADMIN");
+
+        ResponseEntity<JsonNode> disabled = patch("/api/auth/users/" + operatorId, Map.of("active", false));
+        assertThat(disabled.getBody().get("active").asBoolean()).isFalse();
+        assertThat(login("operator.one@crowdflow.test", "operator-pass-1").getStatusCode())
+                .isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(refresh(operatorRefresh).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void superAdminCannotDisableThemselves() {
+        String adminId = http.exchange("/api/auth/me", HttpMethod.GET, new HttpEntity<>(bearer(adminToken())),
+                JsonNode.class).getBody().get("id").asText();
+
+        ResponseEntity<JsonNode> response = patch("/api/auth/users/" + adminId, Map.of("active", false));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
     }
 
     @Test
@@ -122,7 +173,6 @@ class AuthApiIT {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode key = response.getBody().get("keys").get(0);
         assertThat(key.get("kid").asText()).isEqualTo("crowdflow-auth-1");
-        assertThat(key.get("kty").asText()).isEqualTo("RSA");
         assertThat(key.has("d")).isFalse();
     }
 
@@ -134,6 +184,14 @@ class AuthApiIT {
 
     private ResponseEntity<JsonNode> login(String email, String password) {
         return http.postForEntity("/api/auth/login", Map.of("email", email, "password", password), JsonNode.class);
+    }
+
+    private ResponseEntity<JsonNode> refresh(String refreshToken) {
+        return http.postForEntity("/api/auth/refresh", Map.of("refreshToken", refreshToken), JsonNode.class);
+    }
+
+    private ResponseEntity<JsonNode> patch(String path, Map<String, Object> body) {
+        return http.exchange(path, HttpMethod.PATCH, new HttpEntity<>(body, bearer(adminToken())), JsonNode.class);
     }
 
     private String adminToken() {

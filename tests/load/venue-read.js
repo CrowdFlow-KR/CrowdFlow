@@ -44,7 +44,7 @@ export function setup() {
   const venueId = venue.json('id');
   for (const [name, capacity] of [['North', 4000], ['South', 4000], ['VIP', 500]]) {
     http.post(`${VENUE_URL}/api/venues/${venueId}/zones`,
-      JSON.stringify({ name, capacity, alertThresholdPercent: 85 }), json(token));
+      JSON.stringify({ name, capacity, areaSquareMeters: capacity / 2, alertThresholdPercent: 85 }), json(token));
   }
   return { token, venueId };
 }

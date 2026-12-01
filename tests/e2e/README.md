@@ -7,14 +7,15 @@ the next ones need (`adminToken`, `viewerToken`, `venueId`, `zoneId`).
 | Folder | Checks |
 |---|---|
 | 0. Health | auth and venue are UP |
-| 1. Auth | ADMIN login, wrong password (401), invalid body (400), `/me`, no token (401), JWKS |
-| 2. Users | create VIEWER, duplicate and weak password rejected, VIEWER login, VIEWER cannot create users (403) |
+| 1. Auth | SUPER_ADMIN login, refresh rotation, reused refresh token closes every session (401), logout, wrong password (401), invalid body (400), `/me`, JWKS |
+| 2. Users | create EMERGENCY_OPERATOR, duplicate and weak password rejected, operator cannot manage users (403), list users, disable a user (then login is 401), Super Admin cannot disable themselves (422) |
 | 3. Venues | create, list, get, unknown (404), capacity 0 (400) |
-| 4. Zones | create (`alertOccupancy`), list, get, over venue capacity (422), threshold 150 (400) |
-| 5. Exits | create, list, unknown zone rejected |
-| 6. Roles | VIEWER reads (200) but cannot write (403), no token (401), tampered token (401) |
+| 4. Zones | two zones with area (`alertOccupancy`, `maxDensity`), missing area (400), over venue capacity (422), threshold 150 (400) |
+| 5. Exits | create with people per minute, list, unknown zone rejected |
+| 5b. Connections | route check fails while a zone is isolated, connect zones, duplicate (409), self connection (400), route check passes |
+| 6. Roles | EMERGENCY_OPERATOR reads (200) but cannot configure (403), no token (401), tampered token (401) |
 | 7. Cleanup | delete the venue (204), then it is gone (404) |
-| 8. Automation (n8n) | n8n consumed the four `venue.changed` events of the run, once each |
+| 8. Automation (n8n) | n8n consumed the six `venue.changed` events of the run, once each |
 
 Errors are checked as `application/problem+json` (RFC 9457).
 

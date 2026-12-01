@@ -49,17 +49,21 @@ final class VenueEntities {
         String name;
         @Column(nullable = false)
         int capacity;
+        @Column(name = "area_m2", nullable = false)
+        double areaSquareMeters;
         @Column(name = "alert_threshold_percent", nullable = false)
         int alertThresholdPercent;
 
         protected ZoneEntity() {
         }
 
-        ZoneEntity(UUID id, UUID venueId, String name, int capacity, int alertThresholdPercent) {
+        ZoneEntity(UUID id, UUID venueId, String name, int capacity, double areaSquareMeters,
+                int alertThresholdPercent) {
             this.id = id;
             this.venueId = venueId;
             this.name = name;
             this.capacity = capacity;
+            this.areaSquareMeters = areaSquareMeters;
             this.alertThresholdPercent = alertThresholdPercent;
         }
     }
@@ -75,18 +79,48 @@ final class VenueEntities {
         UUID zoneId;
         @Column(nullable = false)
         String name;
-        @Column(name = "width_cm", nullable = false)
-        int widthCm;
+        @Column(name = "capacity_per_minute", nullable = false)
+        int capacityPerMinute;
 
         protected ExitEntity() {
         }
 
-        ExitEntity(UUID id, UUID venueId, UUID zoneId, String name, int widthCm) {
+        ExitEntity(UUID id, UUID venueId, UUID zoneId, String name, int capacityPerMinute) {
             this.id = id;
             this.venueId = venueId;
             this.zoneId = zoneId;
             this.name = name;
-            this.widthCm = widthCm;
+            this.capacityPerMinute = capacityPerMinute;
+        }
+    }
+
+    @Entity
+    @Table(name = "zone_connections")
+    static class ConnectionEntity {
+        @Id
+        UUID id;
+        @Column(name = "venue_id", nullable = false)
+        UUID venueId;
+        @Column(name = "from_zone_id", nullable = false)
+        UUID fromZoneId;
+        @Column(name = "to_zone_id", nullable = false)
+        UUID toZoneId;
+        @Column(name = "distance_m", nullable = false)
+        double distanceMeters;
+        @Column(name = "width_m", nullable = false)
+        double widthMeters;
+
+        protected ConnectionEntity() {
+        }
+
+        ConnectionEntity(UUID id, UUID venueId, UUID fromZoneId, UUID toZoneId, double distanceMeters,
+                double widthMeters) {
+            this.id = id;
+            this.venueId = venueId;
+            this.fromZoneId = fromZoneId;
+            this.toZoneId = toZoneId;
+            this.distanceMeters = distanceMeters;
+            this.widthMeters = widthMeters;
         }
     }
 }
