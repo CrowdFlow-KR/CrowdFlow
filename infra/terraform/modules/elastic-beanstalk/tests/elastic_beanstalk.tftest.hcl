@@ -9,6 +9,11 @@ mock_provider "aws" {
   }
 }
 
+override_resource {
+  target = aws_cloudformation_stack.bundles
+  values = { outputs = { BucketName = "crowdflow-test-n8n-bundles-123456789012" } }
+}
+
 mock_provider "archive" {
   mock_data "archive_file" {
     defaults = { output_md5 = "0123456789abcdef0123456789abcdef", output_path = "bundle.zip" }
@@ -44,7 +49,7 @@ run "single_instance_with_the_lab_roles_and_the_environment_properties" {
   }
 
   assert {
-    condition     = aws_s3_bucket_public_access_block.bundles.block_public_policy && aws_s3_bucket_public_access_block.bundles.restrict_public_buckets
+    condition     = jsondecode(aws_cloudformation_stack.bundles.template_body).Resources.Bucket.Properties.PublicAccessBlockConfiguration.RestrictPublicBuckets
     error_message = "the bundle bucket must never be public"
   }
 

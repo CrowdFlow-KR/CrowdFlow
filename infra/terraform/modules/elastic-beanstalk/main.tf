@@ -23,21 +23,41 @@ data "archive_file" "bundle" {
   }
 }
 
-resource "aws_s3_bucket" "bundles" {
-  bucket        = "${var.name}-eb-${data.aws_caller_identity.current.account_id}"
-  force_destroy = true # only holds rebuildable bundles
+# The Learner Lab denies s3:GetBucketObjectLockConfiguration, which the aws_s3_bucket resource
+# always reads. CloudFormation creates the bucket instead; Terraform only manages the stack.
+# The bundle object is deleted before the stack, so the bucket is empty when CloudFormation removes it.
+resource "aws_cloudformation_stack" "bundles" {
+  name = "${var.name}-bundles"
+
+  template_body = jsonencode({
+    Resources = {
+      Bucket = {
+        Type           = "AWS::S3::Bucket"
+        DeletionPolicy = "Delete"
+        Properties = {
+          BucketName = "${var.name}-bundles-${data.aws_caller_identity.current.account_id}"
+          PublicAccessBlockConfiguration = {
+            BlockPublicAcls       = true
+            BlockPublicPolicy     = true
+            IgnorePublicAcls      = true
+            RestrictPublicBuckets = true
+          }
+          BucketEncryption = {
+            ServerSideEncryptionConfiguration = [{ ServerSideEncryptionByDefault = { SSEAlgorithm = "AES256" } }]
+          }
+        }
+      }
+    }
+    Outputs = { BucketName = { Value = { Ref = "Bucket" } } }
+  })
 }
 
-resource "aws_s3_bucket_public_access_block" "bundles" {
-  bucket                  = aws_s3_bucket.bundles.id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
+locals {
+  bucket = aws_cloudformation_stack.bundles.outputs["BucketName"]
 }
 
 resource "aws_s3_object" "bundle" {
-  bucket = aws_s3_bucket.bundles.id
+  bucket = local.bucket
   key    = "${var.name}-${data.archive_file.bundle.output_md5}.zip"
   source = data.archive_file.bundle.output_path
   etag   = data.archive_file.bundle.output_md5
@@ -52,7 +72,7 @@ resource "aws_elastic_beanstalk_application" "this" {
 resource "aws_elastic_beanstalk_application_version" "this" {
   name        = "${var.name}-${substr(data.archive_file.bundle.output_md5, 0, 12)}"
   application = aws_elastic_beanstalk_application.this.name
-  bucket      = aws_s3_bucket.bundles.id
+  bucket      = local.bucket
   key         = aws_s3_object.bundle.key
 }
 
