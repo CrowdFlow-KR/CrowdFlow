@@ -17,6 +17,7 @@ consumes them. Adding or changing an automation never touches the service code.
 venue.changed ──> Write audit log (skip duplicates) ──> Route by event type ──> VENUE_CREATED: nothing else
                                                                             ├─> ZONE_ADDED:    notify venue manager (channel pending)
                                                                             ├─> EXIT_ADDED:    nothing else
+                                                                            ├─> CONNECTION_ADDED: remind to run the route check
                                                                             └─> VENUE_DELETED: notify deletion (channel pending)
 ```
 

@@ -11,7 +11,8 @@ and what it costs. Newest last.
 **Why.** Services do not call auth on every request, so auth is not a bottleneck or a single
 point of failure for reads. Only auth can issue tokens, because only auth has the private key.
 
-**Cost.** A token cannot be revoked before it expires; the lifetime is kept short (1 hour).
+**Cost.** An access token cannot be revoked before it expires, so it lives only 15 minutes;
+sessions continue with refresh tokens (ADR-8).
 Without a configured key pair, auth generates one at startup, which is fine locally but not
 with several replicas (see `JwtProperties`).
 
@@ -79,3 +80,54 @@ The JavaScript frontends will use Turborepo with pnpm when they start.
 
 **Why.** One command builds and tests every Java service, and versions are defined once.
 Turborepo is not added before there is frontend code to manage (YAGNI).
+
+## ADR-8. Rotating refresh tokens, stored as hashes
+
+**Decision.** Login returns a short access token (15 min) and an opaque refresh token (7 days).
+Each refresh returns a new refresh token and invalidates the old one. Only the SHA-256 hash of a
+refresh token is stored.
+
+**Why.** RF-05 asks for logout and session renewal. Stateless JWTs cannot be revoked, so they are
+kept short, and the revocable part (the refresh token) lives in the auth database. Rotation makes
+a stolen refresh token detectable: when an already used token comes back, every session of that
+user is closed. Hashing means a leaked table gives no working tokens.
+
+**Cost.** One database write per login and per refresh.
+
+## ADR-9. Data lives in managed AWS services; containers only run our code
+
+**Decision.** In AWS, the microservices run as containers on ECS Fargate, and everything that
+keeps state uses a managed service:
+
+| Kind | Service | Microservices |
+|---|---|---|
+| Relational | RDS PostgreSQL | auth, notification, data-collector |
+| Relational read model | Aurora PostgreSQL | analytics |
+| Relational PaaS | Supabase | venue (the requirements ask for one PaaS) |
+| Key-value | DynamoDB | camera, prediction, alert, report, assistant |
+| Cache | ElastiCache Redis | density |
+| History | S3 + Athena | data-collector |
+| Messaging | Amazon MSK (Kafka), Amazon MQ (RabbitMQ) | all |
+| Secrets | Secrets Manager | all |
+
+n8n runs on Elastic Beanstalk. docker compose (PostgreSQL, Kafka and n8n in containers) is only
+for local development and CI tests.
+
+**Why.** Backups, patching, failover and encryption at rest come with the managed service instead
+of being our job. auth and venue are relational because they need unique constraints and
+transactions (the outbox of ADR-2 is written in the same transaction as the change).
+
+**QA vs Prod.** Requirement 12 (RDS, Aurora, DynamoDB and the rest) applies to Prod. In QA, to
+stay within the Learner Lab budget, the relational services share one RDS instance with one
+database each, which still gives every service its own database (ADR-5). In Prod each one gets
+its own instance.
+
+## ADR-10. Roles follow the use case diagram
+
+**Decision.** Three roles: `SUPER_ADMIN` (users and everything else), `VENUE_ADMIN` (configures
+venues) and `EMERGENCY_OPERATOR` (monitors and reacts). Configuration endpoints accept
+SUPER_ADMIN and VENUE_ADMIN; every role can read.
+
+**Why.** They are the actors of the use case diagram and RF-04. The first version used generic
+ADMIN/OPERATOR/VIEWER roles; Flyway migration V2 of auth maps them (ADMIN to SUPER_ADMIN,
+OPERATOR and VIEWER to EMERGENCY_OPERATOR).
