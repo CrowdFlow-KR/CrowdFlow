@@ -73,6 +73,19 @@ Other outputs: `ssh_via_bastion`, `auth_db_tunnel` (psql to RDS through the bast
 Promotion: apply QA from the `qa` branch and Prod from `main`. The `dev` branch runs locally with
 `docker compose` (repository root).
 
+### Prod
+
+`environments/prod` is the same stack as QA with production settings: two on-demand Fargate tasks
+per microservice, Multi-AZ RDS with 7 days of automated backups, deletion protection and a 7-day
+recovery window for secrets. It is applied from `main` once the PR `qa` → `main` is approved:
+
+```bash
+./tf.sh prod-1 plan -out=prod-1.tfplan
+./tf.sh prod-1 apply prod-1.tfplan
+```
+
+To tear a Prod lab down, first apply with `-var deletion_protection=false`, then destroy.
+
 ## Tests
 
 Plan-level tests with mocked providers check the rules we rely on (RDS private and encrypted, secrets
