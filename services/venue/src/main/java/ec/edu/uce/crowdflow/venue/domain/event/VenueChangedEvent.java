@@ -14,7 +14,8 @@ public record VenueChangedEvent(UUID eventId, Type type, UUID venueId, Instant o
         VENUE_CREATED,
         VENUE_DELETED,
         ZONE_ADDED,
-        EXIT_ADDED
+        EXIT_ADDED,
+        CONNECTION_ADDED
     }
 
     public static VenueChangedEvent of(Type type, UUID venueId, Instant occurredAt, Map<String, Object> data) {

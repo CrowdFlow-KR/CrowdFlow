@@ -14,12 +14,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Domain rules of venues, zones, exits and events. Plain Java: no Spring. */
+/** Domain rules of venues, zones, exits, connections and events. Plain Java: no Spring. */
 class VenueModelTest {
 
     private static final Instant NOW = Instant.parse("2026-11-30T10:00:00Z");
     private static final UUID VENUE = UUID.randomUUID();
     private static final UUID ZONE = UUID.randomUUID();
+    private static final UUID OTHER_ZONE = UUID.randomUUID();
 
     // ----- Venue -----
 
@@ -63,40 +64,82 @@ class VenueModelTest {
             "7, 50, 4"
     })
     void alertOccupancyRoundsUp(int capacity, int percent, int expected) {
-        assertThat(Zone.create(VENUE, "Hall", capacity, percent).alertOccupancy()).isEqualTo(expected);
+        assertThat(Zone.create(VENUE, "Hall", capacity, 100, percent).alertOccupancy()).isEqualTo(expected);
+    }
+
+    @Test
+    void maxDensityIsPeoplePerSquareMeterWhenFull() {
+        assertThat(Zone.create(VENUE, "Hall", 400, 200, 80).maxDensity()).isEqualTo(2.0);
     }
 
     @ParameterizedTest
     @ValueSource(ints = {0, 101, -5})
     void alertThresholdMustBeBetween1And100(int percent) {
-        assertThatThrownBy(() -> Zone.create(VENUE, "Hall", 100, percent))
+        assertThatThrownBy(() -> Zone.create(VENUE, "Hall", 100, 50, percent))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("alertThresholdPercent");
     }
 
+    @ParameterizedTest
+    @ValueSource(doubles = {0, -1, Double.NaN, Double.POSITIVE_INFINITY})
+    void zoneAreaMustBePositive(double area) {
+        assertThatThrownBy(() -> Zone.create(VENUE, "Hall", 100, area, 80))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("areaSquareMeters");
+    }
+
     @Test
     void zoneCapacityMustBePositive() {
-        assertThatThrownBy(() -> Zone.create(VENUE, "Hall", 0, 80))
+        assertThatThrownBy(() -> Zone.create(VENUE, "Hall", 0, 50, 80))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void zoneNeedsAVenue() {
-        assertThatThrownBy(() -> Zone.create(null, "Hall", 10, 80)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> Zone.create(null, "Hall", 10, 50, 80)).isInstanceOf(NullPointerException.class);
     }
 
     // ----- Exit -----
 
     @Test
-    void exitWidthMustBePositive() {
+    void exitCapacityMustBePositive() {
         assertThatThrownBy(() -> Exit.create(VENUE, ZONE, "Gate A", 0))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("widthCm");
+                .hasMessageContaining("capacityPerMinute");
     }
 
     @Test
     void exitTrimsName() {
-        assertThat(Exit.create(VENUE, ZONE, " Gate A ", 180).name()).isEqualTo("Gate A");
+        assertThat(Exit.create(VENUE, ZONE, " Gate A ", 120).name()).isEqualTo("Gate A");
+    }
+
+    // ----- Connection -----
+
+    @Test
+    void connectionJoinsBothWays() {
+        Connection connection = Connection.create(VENUE, ZONE, OTHER_ZONE, 25, 3);
+
+        assertThat(connection.joins(ZONE, OTHER_ZONE)).isTrue();
+        assertThat(connection.joins(OTHER_ZONE, ZONE)).isTrue();
+        assertThat(connection.joins(ZONE, UUID.randomUUID())).isFalse();
+        assertThat(connection.otherEnd(ZONE)).isEqualTo(OTHER_ZONE);
+        assertThat(connection.otherEnd(OTHER_ZONE)).isEqualTo(ZONE);
+        assertThat(connection.otherEnd(UUID.randomUUID())).isNull();
+    }
+
+    @Test
+    void zoneCannotConnectToItself() {
+        assertThatThrownBy(() -> Connection.create(VENUE, ZONE, ZONE, 10, 2))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("itself");
+    }
+
+    @Test
+    void connectionDistanceAndWidthMustBePositive() {
+        assertThatThrownBy(() -> Connection.create(VENUE, ZONE, OTHER_ZONE, 0, 2))
+                .hasMessageContaining("distanceMeters");
+        assertThatThrownBy(() -> Connection.create(VENUE, ZONE, OTHER_ZONE, 10, -1))
+                .hasMessageContaining("widthMeters");
     }
 
     // ----- Event -----
