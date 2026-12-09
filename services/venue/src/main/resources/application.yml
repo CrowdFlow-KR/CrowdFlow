@@ -23,11 +23,10 @@ spring:
         enable.idempotence: true
 
 crowdflow:
-  auth:
+  security:
     jwks-uri: ${AUTH_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
     issuer: ${JWT_ISSUER:crowdflow-auth}
-  cors:
-    # Web (Vite dev and preview), desktop (Electron) and mobile (Capacitor on Android and iOS).
+    # Web (Vite dev and preview), desktop (Electron) and the deployed web origins.
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173,app://crowdflow,https://localhost,capacitor://localhost}
   topics:
     venue-changed: venue.changed
@@ -38,7 +37,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   endpoint:
     health:
       probes:

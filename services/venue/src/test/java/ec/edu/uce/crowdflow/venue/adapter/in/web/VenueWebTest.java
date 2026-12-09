@@ -20,7 +20,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ec.edu.uce.crowdflow.venue.application.port.in.ManageVenuesUseCase;
 import ec.edu.uce.crowdflow.venue.application.port.in.QueryVenuesUseCase;
-import ec.edu.uce.crowdflow.venue.config.SecurityConfig;
+import ec.edu.uce.crowdflow.platform.security.PlatformSecurityAutoConfiguration;
+import ec.edu.uce.crowdflow.platform.web.PlatformWebAutoConfiguration;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import ec.edu.uce.crowdflow.venue.domain.exception.CapacityExceededException;
 import ec.edu.uce.crowdflow.venue.domain.exception.DuplicateConnectionException;
 import ec.edu.uce.crowdflow.venue.domain.exception.NotFoundException;
@@ -36,7 +38,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -45,10 +46,10 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
  * Web layer only: HTTP status codes, ProblemDetail bodies, role checks and CORS.
- * Use cases are mocked; the real SecurityConfig is loaded.
+ * Use cases are mocked; the shared platform security is loaded.
  */
 @WebMvcTest(VenueController.class)
-@Import(SecurityConfig.class)
+@ImportAutoConfiguration({PlatformSecurityAutoConfiguration.class, PlatformWebAutoConfiguration.class})
 class VenueWebTest {
 
     private static final String PROBLEM_JSON = MediaType.APPLICATION_PROBLEM_JSON_VALUE;

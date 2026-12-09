@@ -84,7 +84,7 @@ class VenueApiIT {
 
     @DynamicPropertySource
     static void authProperties(DynamicPropertyRegistry registry) {
-        registry.add("crowdflow.auth.jwks-uri",
+        registry.add("crowdflow.security.jwks-uri",
                 () -> "http://localhost:" + JWKS_SERVER.getAddress().getPort() + "/.well-known/jwks.json");
     }
 
