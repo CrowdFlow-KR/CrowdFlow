@@ -16,7 +16,7 @@ also gives the **observable outcome**: the test, log line and metric that prove 
 - **Database per service.** Each service is the only one that reads or writes its database. Any other
   service gets that data through the owner's REST API or its events, never through a shared schema.
 - **Identity.** Keycloak (realm `crowdflow`) issues the access tokens. Every service is an OAuth2
-  resource server that validates them against the realm JWKS. Roles: `SUPER_ADMIN`, `ADMIN`, `OPERATOR`.
+  resource server that validates them against the realm JWKS. Roles: `SUPER_ADMIN`, `VENUE_ADMIN`, `EMERGENCY_OPERATOR`.
 - **Events.** Kafka topics, JSON payloads, at-least-once delivery. Every consumer is idempotent and keyed
   by the event id. Publishers that change state in the same transaction use a transactional outbox.
 - **Operations.** `/actuator/health` (liveness and readiness) and `/actuator/prometheus`. Logs are JSON

@@ -12,11 +12,11 @@ the active alert of a zone without a scan. Capacity cache: in memory (Caffeine, 
 
 | Method | Path | Access | Result |
 |---|---|---|---|
-| POST | `/api/alerts/occupancy` | OPERATOR, ADMIN, SUPER_ADMIN | body `{zoneId, venueId, currentCount}`; 201 with the alert when over threshold, 200 `{alert:null, occupancyPercent}` when not |
+| POST | `/api/alerts/occupancy` | EMERGENCY_OPERATOR, VENUE_ADMIN, SUPER_ADMIN | body `{zoneId, venueId, currentCount}`; 201 with the alert when over threshold, 200 `{alert:null, occupancyPercent}` when not |
 | GET | `/api/alerts?venueId=&status=` | any role | newest first |
 | GET | `/api/alerts/{id}` | any role | 404 if missing |
 | POST | `/api/alerts/{id}/acknowledge` | any role | 409 unless NOTIFIED or NOTIFY_FAILED |
-| POST | `/api/alerts/{id}/retry-notification` | ADMIN, SUPER_ADMIN | NOTIFY_FAILED → PENDING, publishes `alert.created` again; 409 otherwise |
+| POST | `/api/alerts/{id}/retry-notification` | VENUE_ADMIN, SUPER_ADMIN | NOTIFY_FAILED → PENDING, publishes `alert.created` again; 409 otherwise |
 
 ## Rules
 

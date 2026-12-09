@@ -34,7 +34,7 @@ Newman suite, until every client uses Keycloak.
 | # | Criterion | Test | Log / metric |
 |---|---|---|---|
 | A1 | A request without a token or with a token from another issuer gets 401 | `SecurityIT` | `http_server_requests_seconds_count{status="401"}` |
-| A2 | An ADMIN calling `/api/auth/users` gets 403 | `UserControllerTest` | status 403 counter |
+| A2 | A VENUE_ADMIN calling `/api/auth/users` gets 403 | `UserControllerTest` | status 403 counter |
 | A3 | Creating a user creates it in Keycloak with the requested role, and `/me` with that user's token returns it | `KeycloakUserAdminIT` (Testcontainers Keycloak) | log `user.created id=… role=…` |
 | A4 | Creating a user still succeeds when n8n is down | `UserOnboardingResilienceTest` (WireMock 503) | `resilience4j_circuitbreaker_state{name="n8n"}` |
 | A5 | `/actuator/health` and `/actuator/prometheus` answer 200 | Newman `auth` folder | — |
