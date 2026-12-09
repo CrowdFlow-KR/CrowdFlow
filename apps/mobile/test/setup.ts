@@ -8,4 +8,6 @@ jest.mock('expo-secure-store', () => {
 });
 
 // Native safe-area metrics do not exist in Jest: use the library's own mock.
+// jest.mock factories are hoisted above the imports, so they can only load modules with require().
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
