@@ -51,3 +51,7 @@ infra/terraform/modules/**/.terraform.lock.hcl
 .playwright-mcp/
 apps/desktop/e2e-results/
 apps/desktop/test-results/
+
+# Postman local workspace (the shared collection lives in tests/e2e)
+.postman/
+postman/
