@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to CrowdFlow are recorded here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/). Each release is a `vX.Y.Z` tag on `main`, created by
+`.github/workflows/release.yml`. Jira keys link every entry to its task.
+
+## [Unreleased]
+
+### Added
+- Shared library `services/platform-common`: resource-server security that accepts Keycloak realm roles
+  and the auth service's `roles` claim, CORS limited to the configured origins, RFC 9457 errors and the
+  Prometheus registry (CF-88).
+- Checkstyle lint for the Java modules and ESLint for the frontends; CI blocks a PR on any violation (CF-88).
+- Per-service CI matrix: only the services that changed are linted, built and tested; a change to the
+  shared parts rebuilds all of them. The `ci-gate` job is the single required check (CF-88).
+- `/actuator/prometheus` on auth and venue (CF-101).
+- Service specifications in `docs/specs/` with acceptance criteria and observable outcomes (CF-97, CF-98, CF-99).
+- Delivery audit `docs/STATUS.md` (CF-60).
+
+### Changed
+- venue uses the shared security configuration instead of its own `SecurityConfig` (CF-88).
+
+## [0.1.0] - 2026-12-01 (QA only, not released to main)
+
+### Added
+- auth service: users, roles (SUPER_ADMIN, VENUE_ADMIN, EMERGENCY_OPERATOR), RS256 JWT with JWKS,
+  rotating refresh tokens (CF-85, CF-94).
+- venue service: venues, zones, exits, zone graph and `venue.changed` through a transactional outbox (CF-87, CF-94).
+- n8n workflow that keeps an audit log of venue events (CF-90).
+- Web (React + Vite), desktop (Electron) and mobile (React Native / Expo) apps on a shared MVVM core (CF-95).
+- Terraform for QA and Prod: VPCs, bastion, ALB, API Gateway, ECS Fargate, RDS, Kafka on ECS,
+  n8n on Elastic Beanstalk, ECR (CF-61, CF-71, CF-73, CF-75, CF-76, CF-80, CF-81, CF-96).
+- CI with unit, functional (Testcontainers), end-to-end (Newman) and load (k6) tests (CF-88, CF-89, CF-91, CF-92).
+
+[Unreleased]: https://github.com/CrowdFlow-KR/CrowdFlow/compare/main...dev
