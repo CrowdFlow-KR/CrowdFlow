@@ -4,6 +4,10 @@
 FROM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /app
 COPY pom.xml .
+COPY platform-common platform-common
+# Parent POM and the shared library go to the local repository first; the service is then built
+# on its own (-f), so the image does not need the other modules of the reactor.
+RUN mvn -B -q -N install && mvn -B -q -f platform-common/pom.xml install -DskipTests
 COPY auth/pom.xml auth/
 RUN mvn -B -q -f auth/pom.xml dependency:go-offline
 COPY auth/src auth/src
