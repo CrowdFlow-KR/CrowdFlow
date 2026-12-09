@@ -1,5 +1,7 @@
-# Runs on every pull request to dev, qa and main. Only the parts that changed are built.
-# Branch protection should require the "ci-result" check: it passes when every job that ran passed.
+# Runs on every pull request to dev, qa and main. Only what changed is linted, built and tested:
+# each Java service is its own matrix entry, and a change to the shared parts rebuilds them all.
+# Branch protection requires the "ci-gate" check: it passes when every job that ran passed, so a PR
+# that only touches docs still gets a green required check.
 name: CI
 
 on:
@@ -8,7 +10,7 @@ on:
   workflow_dispatch: # runs everything
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -20,7 +22,7 @@ jobs:
     name: Detect changes
     runs-on: ubuntu-24.04
     outputs:
-      services: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.services == 'true' }}
+      services: ${{ steps.matrix.outputs.services }}
       infra: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.infra == 'true' }}
       frontend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.frontend == 'true' }}
     steps:
@@ -30,9 +32,15 @@ jobs:
         if: github.event_name == 'pull_request'
         with:
           filters: |
-            services:
-              - 'services/**'
+            shared:
+              - 'services/pom.xml'
+              - 'services/platform-common/**'
+              - 'services/config/**'
               - '.github/workflows/ci.yml'
+            auth:
+              - 'services/auth/**'
+            venue:
+              - 'services/venue/**'
             infra:
               - 'infra/**'
               - '.github/workflows/ci.yml'
@@ -44,14 +52,57 @@ jobs:
               - 'pnpm-workspace.yaml'
               - 'turbo.json'
               - 'tsconfig.base.json'
+              - 'eslint.config.mjs'
               - '.github/workflows/ci.yml'
 
-  services:
-    name: Services (unit + functional tests)
+      # JSON list of the services to build: the changed ones, or all of them when a shared part changed.
+      - name: Services matrix
+        id: matrix
+        env:
+          ALL: '["auth","venue"]'
+          CHANGED: ${{ steps.filter.outputs.changes || '[]' }}
+          SHARED: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.shared == 'true' }}
+        run: |
+          if [ "$SHARED" = "true" ]; then
+            services="$ALL"
+          else
+            services="$(jq -c --argjson all "$ALL" '[.[] | select(. as $s | $all | index($s))]' <<< "$CHANGED")"
+          fi
+          echo "services=$services" >> "$GITHUB_OUTPUT"
+          echo "Services to build: $services" >> "$GITHUB_STEP_SUMMARY"
+
+  lint-services:
+    name: Lint services (Checkstyle)
     needs: changes
-    if: needs.changes.outputs.services == 'true'
+    if: needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: services/**/pom.xml
+      - name: Checkstyle
+        run: |
+          modules="platform-common,$(jq -r 'join(",")' <<< '${{ needs.changes.outputs.services }}')"
+          mvn -B -ntp -pl "$modules" checkstyle:check
+
+  services:
+    name: ${{ matrix.service }} (unit + functional tests)
+    needs: [changes, lint-services]
+    if: needs.changes.outputs.services != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
     defaults:
       run:
         working-directory: services
@@ -67,38 +118,34 @@ jobs:
 
       # *Test = unit tests (Surefire), *IT = functional tests with Testcontainers (Failsafe),
       # then JaCoCo fails the build below 70% line coverage of application + domain.
+      # -am also builds and tests platform-common, which every service depends on.
       - name: mvn verify
-        run: mvn -B -ntp verify
+        run: mvn -B -ntp -pl ${{ matrix.service }} -am verify
 
       - name: Coverage summary
         if: always()
         run: |
-          {
-            echo "### Line coverage"
-            echo "| Service | application + domain | whole service |"
-            echo "|---|---|---|"
-            for csv in */target/site/jacoco/jacoco.csv; do
-              [ -f "$csv" ] || continue
-              awk -F, -v svc="${csv%%/*}" 'NR > 1 {
-                  if ($2 ~ /\.(application|domain)(\.|$)/) { m += $8; c += $9 }
-                  tm += $8; tc += $9 }
-                END { printf "| %s | %.0f%% | %.0f%% |\n", svc, 100 * c / (c + m), 100 * tc / (tc + tm) }' "$csv"
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
+          csv="${{ matrix.service }}/target/site/jacoco/jacoco.csv"
+          [ -f "$csv" ] || exit 0
+          awk -F, -v svc="${{ matrix.service }}" 'NR > 1 {
+              if ($2 ~ /\.(application|domain)(\.|$)/) { m += $8; c += $9 }
+              tm += $8; tc += $9 }
+            END { printf "### %s line coverage\n| application + domain | whole service |\n|---|---|\n| %.0f%% | %.0f%% |\n",
+                  svc, 100 * c / (c + m), 100 * tc / (tc + tm) }' "$csv" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload test and coverage reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: services-reports
+          name: ${{ matrix.service }}-reports
           path: |
-            services/*/target/surefire-reports/
-            services/*/target/failsafe-reports/
-            services/*/target/site/jacoco/
+            services/${{ matrix.service }}/target/surefire-reports/
+            services/${{ matrix.service }}/target/failsafe-reports/
+            services/${{ matrix.service }}/target/site/jacoco/
           retention-days: 14
 
   infra:
-    name: Terraform (fmt + validate)
+    name: Terraform (fmt + validate + test)
     needs: changes
     if: needs.changes.outputs.infra == 'true'
     runs-on: ubuntu-24.04
@@ -139,7 +186,7 @@ jobs:
           done
 
   frontend:
-    name: Frontend (typecheck + unit tests + build)
+    name: Frontend (lint + typecheck + unit tests + build)
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
@@ -158,9 +205,9 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Turborepo runs each task in dependency order: core (models + view models), ui (views),
-      # then the web, desktop and mobile apps. Coverage thresholds live in each vitest.config.ts.
-      - run: pnpm turbo run typecheck test build
+      # Turborepo runs each task in dependency order and only for the packages that changed
+      # (and the ones that depend on them); unchanged packages come from the cache.
+      - run: pnpm turbo run lint typecheck test build
 
       - name: Upload coverage
         if: always()
@@ -172,15 +219,15 @@ jobs:
             apps/mobile/coverage/
           retention-days: 14
 
-  ci-result:
-    name: ci-result
-    needs: [services, infra, frontend]
+  ci-gate:
+    name: ci-gate
+    needs: [changes, lint-services, services, infra, frontend]
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - name: Every job that ran passed
         run: |
-          echo "services: ${{ needs.services.result }}, infra: ${{ needs.infra.result }}, frontend: ${{ needs.frontend.result }}"
-          for result in "${{ needs.services.result }}" "${{ needs.infra.result }}" "${{ needs.frontend.result }}"; do
-            case "$result" in success|skipped) ;; *) exit 1 ;; esac
-          done
+          results='${{ toJSON(needs) }}'
+          echo "$results" | jq -r 'to_entries[] | "\(.key): \(.value.result)"' | tee -a "$GITHUB_STEP_SUMMARY"
+          failed="$(echo "$results" | jq '[.[] | select(.result != "success" and .result != "skipped")] | length')"
+          [ "$failed" -eq 0 ]
