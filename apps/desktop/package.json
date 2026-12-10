@@ -10,7 +10,8 @@
     "start": "electron .",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "package": "vite build && tsc -p tsconfig.electron.json && electron-builder --publish never",
-    "e2e": "vite build && tsc -p tsconfig.electron.json && playwright test"
+    "e2e": "vite build && tsc -p tsconfig.electron.json && playwright test",
+    "lint": "eslint ."
   },
   "dependencies": {
     "@crowdflow/core": "workspace:*",

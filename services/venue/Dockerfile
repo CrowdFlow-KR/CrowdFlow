@@ -3,7 +3,13 @@
 #   docker build -f services/venue/Dockerfile services
 FROM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /app
+# Maven Central mirror: avoids HTTP 429 when many builds share an IP (CI runners).
+COPY config/maven-settings.xml /root/.m2/settings.xml
 COPY pom.xml .
+COPY platform-common platform-common
+# Parent POM and the shared library go to the local repository first; the service is then built
+# on its own (-f), so the image does not need the other modules of the reactor.
+RUN mvn -B -q -N install && mvn -B -q -f platform-common/pom.xml install -DskipTests
 COPY venue/pom.xml venue/
 RUN mvn -B -q -f venue/pom.xml dependency:go-offline
 COPY venue/src venue/src
