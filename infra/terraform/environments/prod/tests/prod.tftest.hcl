@@ -122,6 +122,11 @@ run "venue_uses_its_own_rds_kafka_and_the_jwks_of_auth" {
     outputs = {
       dns_name          = "crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com"
       security_group_id = "sg-alb"
+      listener_arn      = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/alb/1/2"
+      direct_urls = {
+        auth  = "http://crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com:8081"
+        venue = "http://crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com:8082"
+      }
       target_group_arns = {
         web   = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/1"
         auth  = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/auth/1"

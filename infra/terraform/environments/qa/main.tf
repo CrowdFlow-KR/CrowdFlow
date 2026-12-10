@@ -84,6 +84,7 @@ module "alb" {
       health_path   = "/actuator/health/readiness"
       path_patterns = ["/api/auth/*", "/.well-known/*"]
       priority      = 10
+      direct_port   = true
     }
     venue = {
       port          = 8082
@@ -91,6 +92,7 @@ module "alb" {
       health_path   = "/actuator/health/readiness"
       path_patterns = ["/api/venues", "/api/venues/*"]
       priority      = 20
+      direct_port   = true
     }
   }
 }
@@ -156,6 +158,9 @@ locals {
         DB_USER              = module.auth_db.username
         ADMIN_EMAIL          = var.admin_email
         CORS_ALLOWED_ORIGINS = local.cors_allowed_origins
+        # user.created for the n8n onboarding workflow (WF3)
+        EVENTS_ENABLED          = "true"
+        KAFKA_BOOTSTRAP_SERVERS = module.kafka.bootstrap_brokers
       }
       secrets = {
         DB_PASSWORD     = "${module.auth_db.secret_arn}:password::"
@@ -311,7 +316,7 @@ module "n8n" {
   source = "../../modules/elastic-beanstalk"
 
   name             = "${local.name}-n8n"
-  description      = "CrowdFlow automation: reacts to venue.changed events"
+  description      = "CrowdFlow automation: venue audit, user onboarding and health monitor"
   vpc_id           = module.qa_network.vpc_id
   subnet_ids       = module.qa_network.public_subnet_ids
   instance_type    = "t3.small"
@@ -335,6 +340,9 @@ module "n8n" {
     AUDIT_DB_NAME      = "automation"
     AUDIT_DB_USER      = module.automation_db.username
     AUDIT_DB_PASSWORD  = module.automation_db.password
+    # WF4 health monitor: the services' monitoring listeners on the internal ALB
+    AUTH_HEALTH_URL  = "${module.alb.direct_urls["auth"]}/actuator/health"
+    VENUE_HEALTH_URL = "${module.alb.direct_urls["venue"]}/actuator/health"
   }
 }
 
