@@ -65,12 +65,12 @@ module "bastion" {
 module "alb" {
   source = "../../modules/load-balancer"
 
-  name              = local.name
-  vpc_id            = module.app_network.vpc_id
-  vpc_cidr          = module.app_network.vpc_cidr
-  subnet_ids        = var.private_entry ? module.app_network.private_subnet_ids : module.app_network.public_subnet_ids
-  internal          = var.private_entry
-  default_target    = "web"
+  name           = local.name
+  vpc_id         = module.app_network.vpc_id
+  vpc_cidr       = module.app_network.vpc_cidr
+  subnet_ids     = var.private_entry ? module.app_network.private_subnet_ids : module.app_network.public_subnet_ids
+  internal       = var.private_entry
+  default_target = "web"
 
   targets = {
     web = {
