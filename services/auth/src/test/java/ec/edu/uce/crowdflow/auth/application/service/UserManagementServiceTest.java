@@ -24,6 +24,7 @@ class UserManagementServiceTest {
 
     private final InMemoryAdapters.Users users = new InMemoryAdapters.Users();
     private final InMemoryAdapters.RefreshTokens refreshTokens = new InMemoryAdapters.RefreshTokens();
+    private final InMemoryAdapters.RecordingUserEvents events = new InMemoryAdapters.RecordingUserEvents();
     private final InMemoryAdapters.MutableClock clock =
             new InMemoryAdapters.MutableClock(Instant.parse("2026-11-30T10:00:00Z"));
     private UserManagementService service;
@@ -31,7 +32,7 @@ class UserManagementServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new UserManagementService(users, InMemoryAdapters.PLAIN_HASHER, refreshTokens, clock);
+        service = new UserManagementService(users, InMemoryAdapters.PLAIN_HASHER, refreshTokens, events, clock);
         admin = service.register(command("admin@uce.edu.ec", "admin-pass", Role.SUPER_ADMIN));
     }
 
@@ -42,6 +43,24 @@ class UserManagementServiceTest {
         assertThat(user.email()).isEqualTo("ana@uce.edu.ec");
         assertThat(user.passwordHash()).isEqualTo("hashed:secret-123");
         assertThat(user.roles()).containsExactly(Role.VENUE_ADMIN);
+    }
+
+    @Test
+    void announcesEveryRegisteredUser() {
+        User ana = service.register(command("ana@uce.edu.ec", "secret-123", Role.VENUE_ADMIN));
+
+        assertThat(events.registered).extracting(User::id).containsExactly(admin.id(), ana.id());
+    }
+
+    @Test
+    void doesNotAnnounceARejectedRegistration() {
+        events.registered.clear();
+
+        assertThatThrownBy(() -> service.register(command("ADMIN@uce.edu.ec", "other-pass", Role.VENUE_ADMIN)))
+                .isInstanceOf(UserAlreadyExistsException.class);
+        assertThatThrownBy(() -> service.register(command("ana@uce.edu.ec", "short", Role.VENUE_ADMIN)))
+                .isInstanceOf(WeakPasswordException.class);
+        assertThat(events.registered).isEmpty();
     }
 
     @Test
