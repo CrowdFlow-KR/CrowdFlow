@@ -17,9 +17,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `/actuator/prometheus` on auth and venue (CF-101).
 - Service specifications in `docs/specs/` with acceptance criteria and observable outcomes (CF-97, CF-98, CF-99).
 - Delivery audit `docs/STATUS.md` (CF-60).
+- API Gateway reaches an internal ALB through a VPC link; ECS tasks run in private subnets and pull images
+  through VPC endpoints (CF-76, ADR-12).
+- CPU target-tracking autoscaling per microservice: QA 1-2 tasks, Prod 2-6 (CF-75).
+- `terraform output` inventory: VPCs, subnets, security groups, target groups, instances and task counts (CF-78).
 
 ### Changed
 - venue uses the shared security configuration instead of its own `SecurityConfig` (CF-88).
+- Prod differs from QA in size: 3 AZs, bigger tasks, instances and databases, bastion Elastic IP only in
+  Prod (CF-78).
 
 ## [0.1.0] - 2026-12-01 (QA only, not released to main)
 
