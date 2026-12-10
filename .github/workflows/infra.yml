@@ -1,12 +1,13 @@
 # Terraform against a real lab account.
 #   Pull request to qa that touches infra: plan against QA, so the reviewer sees what would change.
-#   Manual run: plan or apply QA or Prod. Prod runs in the "production" environment, which waits for the
-#   reviewer's approval before the job starts.
+#   Manual run: plan or apply QA or Prod. A Prod apply first waits for the reviewer's approval in the
+#   "production" environment.
 # State: ci/init.sh uses the account's S3 bucket if it exists (incremental) and bootstraps it if not.
 #
-# Secrets (per GitHub environment "qa" and "production"): AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
+# Secrets (per GitHub environment "qa" and "prod"): AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
 # AWS_SESSION_TOKEN from the Learner Lab "AWS Details" (they expire every ~4 h).
 # Variable (per environment): TF_ACCOUNT, the workspace of the lab account (e.g. qa-2, prod-1).
+# Environment "production" holds the required reviewer only (the same gate as deploy.yml).
 name: Infrastructure
 
 on:
@@ -37,11 +38,21 @@ permissions:
   contents: read
 
 jobs:
+  approval:
+    name: Approve the Prod apply
+    if: inputs.environment == 'prod' && inputs.action == 'apply'
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - run: echo "Approved by the reviewer of the production environment."
+
   terraform:
     name: Terraform ${{ inputs.action || 'plan' }} (${{ inputs.environment || 'qa' }})
+    needs: approval
+    if: always() && (needs.approval.result == 'success' || needs.approval.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    environment: ${{ inputs.environment == 'prod' && 'production' || 'qa' }}
+    environment: ${{ inputs.environment || 'qa' }}
     env:
       ENVIRONMENT: ${{ inputs.environment || 'qa' }}
       TF_ACCOUNT: ${{ vars.TF_ACCOUNT }}
@@ -58,7 +69,7 @@ jobs:
         working-directory: .
         run: |
           if [ -z "$KEY" ] || [ -z "$TF_ACCOUNT" ]; then
-            echo "::warning::No AWS secrets or TF_ACCOUNT in the ${{ inputs.environment == 'prod' && 'production' || 'qa' }} environment: Terraform skipped."
+            echo "::warning::No AWS secrets or TF_ACCOUNT in the $ENVIRONMENT environment: Terraform skipped."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
