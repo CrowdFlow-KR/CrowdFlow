@@ -20,7 +20,10 @@ terraform {
     }
   }
 
-  # Local state, one file per workspace (terraform.tfstate.d/<account>). S3 backend: CF-72.
+  # Remote state in S3 with a DynamoDB lock, one bucket per lab account (CF-72, bootstrap/README.md).
+  # tf.sh and the deploy workflow pass bucket, key, region and table with -backend-config; CI validates
+  # and tests with -backend=false.
+  backend "s3" {}
 }
 
 provider "aws" {
