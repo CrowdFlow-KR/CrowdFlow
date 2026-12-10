@@ -45,3 +45,31 @@ acceptance criteria and the test, log line and metric that prove each one.
 - Body: what changed, how it was tested, the Jira keys and the file count.
 - The `ci-gate` check must be green. Pull requests to `main` need the reviewer's approval.
 - Add a line under `## [Unreleased]` in `CHANGELOG.md`.
+
+## Pipelines
+
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | pull request to `dev`, `qa`, `main` | Only what changed: Checkstyle/ESLint, unit + functional tests (JaCoCo ≥ 70 %), Terraform fmt/validate/test, SonarQube. `ci-gate` is the required check |
+| `qa-tests.yml` | pull request | Black-box (Newman) and load (k6) tests against docker compose |
+| `infra.yml` | pull request to `qa` touching infra; manual | Terraform plan against QA; manual plan/apply of QA or Prod |
+| `deploy.yml` | push to `qa` / `main`; manual | Build the changed images (`qa-<sha>` / `prod-vX.Y.Z`), retag the rest, `terraform apply`, Newman through the API Gateway. Prod waits for approval |
+| `release.yml` | called by `deploy.yml` after Prod | Tag `vX.Y.Z` and publish the GitHub release from `CHANGELOG.md` |
+| `apps.yml` | push to `qa` / `main` touching apps; manual | Web build, `.exe`, `.dmg` and APK for that environment, copied to S3 |
+
+### GitHub setup (once)
+
+1. **Environments**: `qa` and `prod` with the secrets `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+   `AWS_SESSION_TOKEN` (Learner Lab, renew them after each lab start) and the variables `TF_ACCOUNT`
+   (`qa-2`, `prod-1`, ...), `API_URL` (`terraform output api_endpoint`) and optionally `ARTIFACTS_BUCKET`.
+2. **Environment `production`**: no secrets, one required reviewer (the professor). It is the approval
+   gate of every Prod deployment and Prod apply.
+3. **Branch protection** on `main` and `qa`: pull request required, the `ci-gate` check required, no
+   force pushes. On `main` also one approving review.
+4. Optional: repository secrets `SONAR_HOST_URL` and `SONAR_TOKEN` to turn the SonarQube analysis on.
+
+### Releasing
+
+Bump `version` in the root `package.json` and move the `[Unreleased]` entries of `CHANGELOG.md` under
+`## [X.Y.Z] - <date>` in the pull request to `main`. After the approved Prod deployment, `release.yml`
+creates the `vX.Y.Z` tag and the GitHub release.
