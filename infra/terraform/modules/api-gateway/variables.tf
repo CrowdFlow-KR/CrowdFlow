@@ -3,8 +3,20 @@ variable "name" {
 }
 
 variable "alb_dns_name" {
-  description = "Public DNS of the ALB that receives the default route"
+  description = "Public DNS of the ALB that receives the default route (only used without vpc_link)"
   type        = string
+  default     = null
+}
+
+variable "vpc_link" {
+  description = "Reach an internal ALB through a VPC link: its HTTP listener and the subnets for the link. null = public ALB"
+  type = object({
+    vpc_id       = string
+    vpc_cidr     = string
+    subnet_ids   = list(string)
+    listener_arn = string
+  })
+  default = null
 }
 
 variable "lambda_routes" {
