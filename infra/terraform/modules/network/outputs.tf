@@ -18,3 +18,12 @@ output "route_table_ids" {
   description = "Public and private route tables (used to add Transit Gateway routes)"
   value       = [aws_route_table.public.id, aws_route_table.private.id]
 }
+
+output "private_route_table_id" {
+  description = "Route table of the private subnets (VPC gateway endpoints)"
+  value       = aws_route_table.private.id
+}
+
+output "availability_zones" {
+  value = local.azs
+}
