@@ -26,6 +26,9 @@ x-n8n-env: &n8n-env
   AUDIT_DB_USER: ${AUDIT_DB_USER}
   AUDIT_DB_PASSWORD: ${AUDIT_DB_PASSWORD}
   AUDIT_DB_SSL: require
+  # WF4: monitoring listeners of the internal ALB (Terraform sets them)
+  AUTH_HEALTH_URL: ${AUTH_HEALTH_URL}
+  VENUE_HEALTH_URL: ${VENUE_HEALTH_URL}
 
 services:
   audit-schema:

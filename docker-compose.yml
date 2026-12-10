@@ -65,11 +65,16 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-crowdflow}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@crowdflow.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      # user.created for the n8n onboarding workflow (WF3)
+      EVENTS_ENABLED: "true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     ports:
       - "8081:8081"
     depends_on:
       postgres-init:
         condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
 
   venue:
     build:
@@ -105,6 +110,8 @@ services:
       AUDIT_DB_NAME: automation
       AUDIT_DB_USER: crowdflow
       AUDIT_DB_PASSWORD: ${POSTGRES_PASSWORD:-crowdflow}
+      AUTH_HEALTH_URL: http://auth:8081/actuator/health
+      VENUE_HEALTH_URL: http://venue:8082/actuator/health
     volumes:
       - n8n-data:/home/node/.n8n
       - ./automation/n8n/workflows:/workflows:ro
