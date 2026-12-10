@@ -14,3 +14,13 @@ output "service_names" {
 output "cluster_arn" {
   value = aws_ecs_cluster.this.arn
 }
+
+output "desired_counts" {
+  description = "Starting number of tasks per service"
+  value       = { for name, service in var.services : name => service.desired_count }
+}
+
+output "autoscaling" {
+  description = "Task range per autoscaled service"
+  value       = { for name, scaling in local.autoscaled : name => "${scaling.min}-${scaling.max} tasks, CPU target ${scaling.cpu_target}%" }
+}

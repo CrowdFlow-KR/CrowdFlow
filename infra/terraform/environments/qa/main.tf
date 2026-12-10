@@ -187,6 +187,7 @@ module "ecs" {
   name                  = local.name
   vpc_id                = module.qa_network.vpc_id
   subnet_ids            = module.qa_network.public_subnet_ids
+  assign_public_ip      = true
   alb_security_group_id = module.alb.security_group_id
   task_role_arn         = data.aws_iam_role.lab.arn
   region                = var.region

@@ -7,8 +7,14 @@ variable "vpc_id" {
 }
 
 variable "subnet_ids" {
-  description = "Public subnets for the tasks (they get a public IP because there is no NAT Gateway)"
+  description = "Subnets for the tasks: private (with VPC endpoints) or public with assign_public_ip"
   type        = list(string)
+}
+
+variable "assign_public_ip" {
+  description = "Give each task a public IP (only for public subnets without VPC endpoints)"
+  type        = bool
+  default     = false
 }
 
 variable "alb_security_group_id" {
@@ -35,7 +41,20 @@ variable "services" {
     secrets                    = optional(map(string), {})
     health_check_grace_seconds = optional(number, 0)
     spot                       = optional(bool, true)
+    # Target tracking on CPU; desired_count is the starting size and must be within min..max.
+    autoscaling = optional(object({
+      min        = number
+      max        = number
+      cpu_target = optional(number, 60)
+    }))
   }))
+
+  validation {
+    # Terraform does not short-circuit "||", hence the conditional.
+    condition = alltrue([for service in var.services :
+    service.autoscaling == null ? true : service.autoscaling.min <= service.desired_count && service.desired_count <= service.autoscaling.max])
+    error_message = "desired_count must be within autoscaling.min and autoscaling.max."
+  }
 }
 
 variable "region" {
