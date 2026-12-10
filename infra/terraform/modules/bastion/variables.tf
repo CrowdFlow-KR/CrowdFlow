@@ -26,3 +26,9 @@ variable "ssh_allowed_cidrs" {
   description = "Networks allowed to SSH into the bastion"
   type        = list(string)
 }
+
+variable "elastic_ip" {
+  description = "Attach an Elastic IP (Prod). QA uses the instance's public IP"
+  type        = bool
+  default     = true
+}

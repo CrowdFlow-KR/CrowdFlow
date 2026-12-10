@@ -14,8 +14,21 @@ run "bastion_has_a_fixed_elastic_ip" {
   command = plan
 
   assert {
-    condition     = aws_eip.this.domain == "vpc"
+    condition     = aws_eip.this[0].domain == "vpc"
     error_message = "the bastion needs an Elastic IP so firewalls can whitelist it"
+  }
+}
+
+run "qa_bastion_has_no_elastic_ip" {
+  command = plan
+
+  variables {
+    elastic_ip = false
+  }
+
+  assert {
+    condition     = length(aws_eip.this) == 0
+    error_message = "QA keeps the instance's public IP: no Elastic IP"
   }
 }
 
