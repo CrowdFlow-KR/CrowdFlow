@@ -30,7 +30,7 @@ output "alb_dns_name" {
 }
 
 output "bastion_public_ip" {
-  description = "Elastic IP of the bastion (fixed)"
+  description = "Public IP of the bastion: an Elastic IP in Prod, the instance's own IP in QA"
   value       = module.bastion.public_ip
 }
 
@@ -70,4 +70,74 @@ output "ecr_registry" {
 
 output "ecr_repository_urls" {
   value = module.ecr.repository_urls
+}
+
+# --- Inventory (requirement 9): what was created, printed by `terraform output` ---
+output "vpcs" {
+  value = {
+    workload = { id = module.qa_network.vpc_id, cidr = module.qa_network.vpc_cidr }
+    hub      = { id = module.hub_network.vpc_id, cidr = module.hub_network.vpc_cidr }
+  }
+}
+
+output "availability_zones" {
+  value = module.qa_network.availability_zones
+}
+
+output "subnets" {
+  value = {
+    public  = module.qa_network.public_subnet_ids
+    private = module.qa_network.private_subnet_ids
+  }
+}
+
+output "security_groups" {
+  value = {
+    alb       = module.alb.security_group_id
+    ecs_tasks = module.ecs.security_group_id
+    web       = module.web.security_group_id
+    bastion   = module.bastion.security_group_id
+    endpoints = module.endpoints.security_group_id
+    auth_db   = module.auth_db.security_group_id
+    venue_db  = module.venue_db.security_group_id
+    n8n       = module.n8n.security_group_id
+    kafka     = module.kafka.security_group_id
+  }
+}
+
+output "target_groups" {
+  value = module.alb.target_group_arns
+}
+
+output "alb" {
+  value = {
+    dns_name = module.alb.dns_name
+    internal = var.private_entry
+  }
+}
+
+output "instances" {
+  description = "EC2 instances and their IPs"
+  value = {
+    count = 2
+    bastion = {
+      public_ip     = module.bastion.public_ip
+      private_ip    = module.bastion.private_ip
+      elastic_ip    = module.bastion.has_elastic_ip
+      instance_type = var.bastion_instance_type
+    }
+    web = {
+      private_ip    = module.web.private_ip
+      instance_type = var.instance_type
+    }
+  }
+}
+
+output "ecs_services" {
+  description = "Tasks per microservice: starting count and autoscaling range"
+  value = {
+    desired_tasks = module.ecs.desired_counts
+    autoscaling   = module.ecs.autoscaling
+    total_tasks   = sum(values(module.ecs.desired_counts))
+  }
 }
