@@ -20,6 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - API Gateway reaches an internal ALB through a VPC link; ECS tasks run in private subnets and pull images
   through VPC endpoints (CF-76, ADR-12).
 - CPU target-tracking autoscaling per microservice: QA 1-2 tasks, Prod 2-6 (CF-75).
+- Terraform state in S3 with a DynamoDB lock per lab account, bootstrapped by CloudFormation when missing;
+  `infra.yml` plans QA on pull requests and applies QA or Prod by hand (CF-72).
 - `terraform output` inventory: VPCs, subnets, security groups, target groups, instances and task counts (CF-78).
 
 ### Changed

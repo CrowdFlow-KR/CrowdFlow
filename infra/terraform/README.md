@@ -60,7 +60,10 @@ Admins ─SSH─> bastion (hub VPC; Elastic IP in Prod) ─Transit Gateway─> w
 | `qa-2` / `prod-2` | 194560 / 194564 | Spare, for when one account is not enough | 10.20-21 / 10.50-51 |
 | `qa-3` / `prod-3` | 194561 / 194568 | Spare | 10.30-31 / 10.60-61 |
 
-- Each account is one Terraform workspace with its own state (`environments/<env>/terraform.tfstate.d/<account>`).
+- Each account is one Terraform workspace. Its state lives in that account's S3 bucket
+  `crowdflow-tfstate-<account id>` with the DynamoDB lock table `crowdflow-tfstate-lock` (CF-72,
+  [bootstrap/README.md](bootstrap/README.md)). `tf.sh` creates the bucket on first use; state that was kept
+  locally before is moved once with `./tf.sh <account> migrate-state`.
 - CIDRs never overlap, so accounts can be peered later if the lab allows it.
 - Between accounts the Transit Gateway cannot be shared, so services call each other over HTTPS
   through the other account's API Gateway, with the JWT from `auth` (CF-82: Circuit Breaker, Retry, Timeout).
@@ -116,18 +119,27 @@ and run in CI (`ci.yml`) together with `terraform fmt` and `validate`:
 cd modules/database && terraform init -backend=false && terraform test
 ```
 
-Test files: `modules/{database,ecs,bastion,messaging,elastic-beanstalk}/tests`, `environments/qa/tests`.
+Test files: `modules/*/tests`, `environments/{qa,prod}/tests`.
+
+## In GitHub Actions
+
+`.github/workflows/infra.yml` plans QA on every pull request to `qa` that touches infra, and can plan or
+apply QA or Prod by hand (Prod waits for the reviewer's approval in the `production` environment).
+`ci/init.sh` makes the state decision: bucket exists → incremental; no bucket → bootstrap, then first apply.
+It also keeps the deployed image tags, so an infra-only apply never rolls the services back.
 
 ## Layout
 
 ```
-tf.sh               wrapper: account -> credentials file + workspace + environment folder
+tf.sh               wrapper: account -> credentials file + S3 state + workspace + environment folder
+bootstrap/          CloudFormation stack of the state backend (S3 bucket + DynamoDB lock table)
+ci/init.sh          the same state logic for GitHub Actions
 push-images.sh      build and push the service images to an account's ECR
 smoke.sh            Newman end-to-end tests against a deployed account
 accounts/           <account>.env credentials (git-ignored) and the example file
 environments/qa     QA stack; per-account values in accounts.tf
 environments/prod   Prod stack (CF-78)
 modules/            network, transit-gateway, bastion, load-balancer, ec2, ecs, lambda, api-gateway,
-                    ecr, database (RDS), messaging (Kafka on ECS), elastic-beanstalk
+                    ecr, database (RDS), messaging (Kafka on ECS), elastic-beanstalk, vpc-endpoints
 functions/          Lambda sources
 ```
