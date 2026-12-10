@@ -205,3 +205,42 @@ run "prod_is_highly_available_and_backed_up" {
     error_message = "a deleted Prod secret can be recovered for 7 days"
   }
 }
+
+run "api_gateway_is_the_single_entry_point" {
+  command = plan
+
+  # Tests run in the "default" workspace, which the check rightly flags.
+  expect_failures = [check.known_account]
+
+  assert {
+    condition     = output.alb.internal == true
+    error_message = "the ALB is internal: only the API Gateway VPC link reaches it"
+  }
+}
+
+run "prod_is_bigger_than_qa" {
+  command = plan
+
+  # Tests run in the "default" workspace, which the check rightly flags.
+  expect_failures = [check.known_account]
+
+  assert {
+    condition     = alltrue([for s in values(local.services) : s.autoscaling.min >= 2 && s.autoscaling.max >= 6 && s.cpu >= 1024 && s.memory >= 2048])
+    error_message = "Prod scales from 2 to 6 tasks of 1 vCPU / 2 GiB (QA: 1-2 tasks of 0.5 vCPU / 1 GiB)"
+  }
+
+  assert {
+    condition     = length(output.availability_zones) == 3 && var.endpoint_az_count == 3
+    error_message = "Prod spreads over three AZs, endpoints included"
+  }
+
+  assert {
+    condition     = var.bastion_elastic_ip == true && output.instances.bastion.elastic_ip == true
+    error_message = "the Prod bastion keeps a fixed Elastic IP"
+  }
+
+  assert {
+    condition     = var.db_instance_class != "db.t3.micro" && var.instance_type != "t3.micro"
+    error_message = "Prod databases and instances are bigger than QA's"
+  }
+}
