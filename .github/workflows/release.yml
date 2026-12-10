@@ -1,63 +1,47 @@
-# Builds the service images and pushes them to ECR, tagged with the commit SHA.
-# Manual on purpose: AWS Academy Learner Lab credentials expire every ~4 hours.
-#
-# Before running: in Settings > Environments > qa (or prod), set the secrets
-# AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN with the values from
-# "AWS Details" of the Learner Lab account that holds the ECR repositories.
-# Then: Actions > Release > Run workflow, on the qa or main branch.
+# SemVer release, called by deploy.yml after a successful Prod deployment from main:
+#   - tags the commit as v<version> (version of the root package.json, bumped in the release pull request);
+#   - publishes a GitHub release whose notes are that version's section of CHANGELOG.md.
+# A version that is already tagged is left alone, so re-running a deployment never moves a tag.
 name: Release
 
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      services:
-        description: Services to release (JSON list)
-        default: '["auth", "venue"]'
+      version:
+        description: SemVer version without the "v"
+        type: string
         required: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  images:
-    name: ${{ matrix.service }} image
-    if: github.ref == 'refs/heads/qa' || github.ref == 'refs/heads/main'
+  tag:
+    name: Tag v${{ inputs.version }}
     runs-on: ubuntu-24.04
-    environment: ${{ github.ref_name == 'main' && 'prod' || 'qa' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        service: ${{ fromJSON(inputs.services) }}
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-
-      - uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-region: us-east-1
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          fetch-depth: 0
 
-      - uses: aws-actions/amazon-ecr-login@v2
-        id: ecr
-
-      - uses: docker/setup-buildx-action@v3
-
-      # ECR tags are immutable (infra/terraform/modules/ecr), so each commit gets its own tag.
-      - uses: docker/build-push-action@v6
-        with:
-          context: services
-          file: services/${{ matrix.service }}/Dockerfile
-          push: true
-          tags: ${{ steps.ecr.outputs.registry }}/crowdflow/${{ matrix.service }}:${{ github.sha }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-            ec.edu.uce.crowdflow.service=${{ matrix.service }}
-          cache-from: type=gha,scope=${{ matrix.service }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
-
-      - name: Summary
+      - name: Check the version
         run: |
-          echo "Pushed \`${{ steps.ecr.outputs.registry }}/crowdflow/${{ matrix.service }}:${{ github.sha }}\`" \
-            >> "$GITHUB_STEP_SUMMARY"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$VERSION is not MAJOR.MINOR.PATCH"; exit 1; }
+          grep -q "^## \[$VERSION\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1; }
+
+      - name: Tag and publish
+        run: |
+          if git rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null; then
+            echo "v$VERSION already exists: nothing to do" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Notes: the lines between "## [VERSION]" and the next "## [" heading.
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }' CHANGELOG.md > notes.md
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file notes.md
+          echo "Released v$VERSION ($GITHUB_SHA)" >> "$GITHUB_STEP_SUMMARY"
