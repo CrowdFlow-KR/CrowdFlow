@@ -174,3 +174,14 @@ and the S3 gateway endpoint is free.
 **Trade-off.** Kafka and n8n still pull public images (Docker Hub), so they stay in the public subnets with
 security groups that only accept traffic from the services. `private_entry = false` restores the public ALB
 as a fallback.
+
+## ADR-13. auth announces new users on Kafka after commit, without an outbox
+
+**Decision.** auth publishes `user.created` on Kafka (key: user id) from a transaction synchronization that
+runs after the registration commits. n8n consumes it (WF3, user onboarding). There is no outbox: if the
+broker is down the event is lost and only logged.
+
+**Why.** auth runs in a private subnet and cannot reach n8n's public URL, while both already share Kafka.
+Publishing after commit means a rolled-back registration is never announced. The onboarding email is not
+critical and the user exists either way, so at-most-once delivery is acceptable here; venue's events, which
+feed the audit log, keep the transactional outbox (ADR-2).
