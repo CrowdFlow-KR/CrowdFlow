@@ -3,6 +3,8 @@
 #   docker build -f services/auth/Dockerfile services
 FROM maven:3.9.9-eclipse-temurin-21 AS build
 WORKDIR /app
+# Maven Central mirror: avoids HTTP 429 when many builds share an IP (CI runners).
+COPY config/maven-settings.xml /root/.m2/settings.xml
 COPY pom.xml .
 COPY platform-common platform-common
 # Parent POM and the shared library go to the local repository first; the service is then built

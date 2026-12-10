@@ -91,7 +91,7 @@ jobs:
       - name: Checkstyle
         run: |
           modules="platform-common,$(jq -r 'join(",")' <<< '${{ needs.changes.outputs.services }}')"
-          mvn -B -ntp -pl "$modules" checkstyle:check
+          mvn -B -ntp -s config/maven-settings.xml -pl "$modules" checkstyle:check
 
   services:
     name: ${{ matrix.service }} (unit + functional tests)
@@ -120,7 +120,7 @@ jobs:
       # then JaCoCo fails the build below 70% line coverage of application + domain.
       # -am also builds and tests platform-common, which every service depends on.
       - name: mvn verify
-        run: mvn -B -ntp -pl ${{ matrix.service }} -am verify
+        run: mvn -B -ntp -s config/maven-settings.xml -pl ${{ matrix.service }} -am verify
 
       - name: Coverage summary
         if: always()
