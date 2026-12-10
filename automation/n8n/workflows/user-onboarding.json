@@ -1,0 +1,56 @@
+{
+  "id": "CfUserOnboard001",
+  "name": "WF3 User onboarding",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all"
+  },
+  "nodes": [
+    {
+      "id": "8b3f3e50-0003-4c30-9c03-000000000001",
+      "name": "user.created",
+      "type": "n8n-nodes-base.kafkaTrigger",
+      "typeVersion": 1.3,
+      "position": [0, 300],
+      "notes": "auth publishes user.created on Kafka after a registration commits. Delivery is at least once on this side, so the next node ignores repeated events.",
+      "parameters": {
+        "topic": "user.created",
+        "groupId": "n8n-onboarding",
+        "options": {
+          "fromBeginning": true,
+          "jsonParseMessage": true,
+          "onlyMessage": true
+        }
+      },
+      "credentials": {
+        "kafka": { "id": "CfKafkaLocal0001", "name": "CrowdFlow Kafka" }
+      }
+    },
+    {
+      "id": "8b3f3e50-0003-4c30-9c03-000000000002",
+      "name": "Record onboarding and welcome message (skip duplicates)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [260, 300],
+      "notes": "Idempotent consumer: user_id is unique, so a user that was already onboarded inserts nothing and the flow stops here. The welcome message is what the email sends once SMTP is configured.",
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO user_onboarding (event_id, user_id, email, full_name, roles, registered_at, welcome_message)\nSELECT (e->>'eventId')::uuid,\n       (e->>'userId')::uuid,\n       e->>'email',\n       e->>'fullName',\n       (SELECT string_agg(r, ', ' ORDER BY r) FROM jsonb_array_elements_text(e->'roles') AS r),\n       (e->>'occurredAt')::timestamptz,\n       format('Welcome to CrowdFlow, %s. Your account %s is ready with the role(s) %s. Sign in from the web, desktop or mobile app.',\n              e->>'fullName', e->>'email',\n              (SELECT string_agg(r, ', ' ORDER BY r) FROM jsonb_array_elements_text(e->'roles') AS r))\nFROM (SELECT $1::jsonb AS e) AS input\nWHERE e->>'type' = 'USER_CREATED'\nON CONFLICT (user_id) DO NOTHING\nRETURNING user_id, email, welcome_message;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify($json) }}"
+        }
+      },
+      "credentials": {
+        "postgres": { "id": "CfPostgresAudit1", "name": "CrowdFlow audit database" }
+      }
+    }
+  ],
+  "connections": {
+    "user.created": {
+      "main": [[{ "node": "Record onboarding and welcome message (skip duplicates)", "type": "main", "index": 0 }]]
+    }
+  },
+  "pinData": {}
+}
