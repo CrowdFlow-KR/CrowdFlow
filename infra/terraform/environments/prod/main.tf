@@ -64,7 +64,8 @@ module "alb" {
   name              = local.name
   vpc_id            = module.app_network.vpc_id
   vpc_cidr          = module.app_network.vpc_cidr
-  public_subnet_ids = module.app_network.public_subnet_ids
+  subnet_ids        = module.app_network.public_subnet_ids
+  internal          = false
   default_target    = "web"
 
   targets = {

@@ -10,9 +10,15 @@ variable "vpc_cidr" {
   type = string
 }
 
-variable "public_subnet_ids" {
-  description = "At least two public subnets in different AZs"
+variable "subnet_ids" {
+  description = "At least two subnets in different AZs: private for an internal ALB, public otherwise"
   type        = list(string)
+}
+
+variable "internal" {
+  description = "Internal ALB reached only through the API Gateway VPC link (single entry point)"
+  type        = bool
+  default     = true
 }
 
 variable "targets" {
