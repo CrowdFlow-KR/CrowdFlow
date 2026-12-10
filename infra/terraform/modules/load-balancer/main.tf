@@ -86,3 +86,36 @@ resource "aws_lb_listener_rule" "path" {
     }
   }
 }
+
+# ---------------------------------------------------------------------------
+# Monitoring listeners: one per service that sets direct_port, on the service's own port, open only to
+# the VPC. They forward every path (actuator included) to that service, so n8n (WF4 health monitor) and
+# Prometheus reach /actuator/* without exposing it through API Gateway, which only uses port 80.
+# ---------------------------------------------------------------------------
+locals {
+  direct = { for key, target in var.targets : key => target if target.direct_port }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "direct" {
+  for_each = local.direct
+
+  security_group_id = aws_security_group.this.id
+  description       = "${each.key} monitoring listener, from the VPC only"
+  ip_protocol       = "tcp"
+  from_port         = each.value.port
+  to_port           = each.value.port
+  cidr_ipv4         = var.vpc_cidr
+}
+
+resource "aws_lb_listener" "direct" {
+  for_each = local.direct
+
+  load_balancer_arn = aws_lb.this.arn
+  port              = each.value.port
+  protocol          = "HTTP"
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.this[each.key].arn
+  }
+}

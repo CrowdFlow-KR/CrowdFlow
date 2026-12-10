@@ -18,3 +18,8 @@ output "listener_arn" {
 output "arn" {
   value = aws_lb.this.arn
 }
+
+output "direct_urls" {
+  description = "Base URL of each service's monitoring listener (inside the VPC only)"
+  value       = { for key, target in local.direct : key => "http://${aws_lb.this.dns_name}:${target.port}" }
+}
