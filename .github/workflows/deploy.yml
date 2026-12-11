@@ -131,12 +131,52 @@ jobs:
     steps:
       - run: echo "Approved by the reviewer of the production environment."
 
-  images:
-    name: ${{ matrix.service }} image
+  # The image registries are Terraform resources: after a destroy (every lab session ends with one) they
+  # are gone, so they are created before any image is pushed. On a live environment this is a no-op.
+  registries:
+    name: Image registries (ECR)
     needs: [prepare, approval]
     if: >-
       always() && needs.prepare.result == 'success' && needs.prepare.outputs.complete == 'true' &&
       needs.prepare.outputs.build != '[]' &&
+      (needs.approval.result == 'success' || needs.approval.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: ${{ needs.prepare.outputs.environment }}
+    env:
+      ENVIRONMENT: ${{ needs.prepare.outputs.environment }}
+      TF_ACCOUNT: ${{ vars.TF_ACCOUNT }}
+      TF_IN_AUTOMATION: 'true'
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: us-east-1
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+
+      - name: Init (S3 state if it exists, bootstrap if not)
+        run: ci/init.sh "$ENVIRONMENT" "${TF_ACCOUNT:?Set the TF_ACCOUNT variable of this environment}"
+
+      - name: Create the registries
+        run: terraform -chdir="environments/$ENVIRONMENT" apply -input=false -no-color -auto-approve -target=module.ecr
+
+  images:
+    name: ${{ matrix.service }} image
+    needs: [prepare, approval, registries]
+    if: >-
+      always() && needs.prepare.result == 'success' && needs.prepare.outputs.complete == 'true' &&
+      needs.prepare.outputs.build != '[]' && needs.registries.result == 'success' &&
       (needs.approval.result == 'success' || needs.approval.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -192,9 +232,10 @@ jobs:
 
   deploy:
     name: Deploy ${{ needs.prepare.outputs.environment }}
-    needs: [prepare, approval, images]
+    needs: [prepare, approval, registries, images]
     if: >-
       always() && needs.prepare.result == 'success' && needs.prepare.outputs.complete == 'true' &&
+      (needs.registries.result == 'success' || needs.registries.result == 'skipped') &&
       (needs.approval.result == 'success' || needs.approval.result == 'skipped') &&
       (needs.images.result == 'success' || needs.images.result == 'skipped')
     runs-on: ubuntu-24.04
