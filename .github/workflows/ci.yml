@@ -223,6 +223,74 @@ jobs:
             apps/mobile/coverage/
           retention-days: 14
 
+  # Secrets in the whole git history (Gitleaks) and known vulnerabilities and leaked keys in the
+  # files (Trivy). Runs on every PR, whatever changed. Reviewed false positives: .gitleaksignore, .trivyignore.
+  security:
+    name: Security Scan (Gitleaks & Trivy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # every commit, not only the last one
+
+      # The CLI image: gitleaks-action needs a paid license for organization repositories.
+      - name: Gitleaks (git history)
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 \
+            git /repo --redact --no-banner --report-format sarif --report-path /repo/gitleaks.sarif
+
+      # A CRITICAL vulnerability with a fix, or any secret, fails the job.
+      - name: Trivy (vulnerabilities and secrets)
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          trivyignores: .trivyignore
+          format: table
+
+      # HIGH findings are listed for review but do not block: see .trivyignore for why each one is accepted.
+      - name: Trivy report (HIGH)
+        if: always()
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH
+          ignore-unfixed: true
+          exit-code: '0'
+          trivyignores: .trivyignore
+          format: table
+          output: trivy-high.txt
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Security scan"
+            echo "Gitleaks: $([ -f gitleaks.sarif ] && jq '[.runs[].results[]] | length' gitleaks.sarif || echo '?') findings"
+            echo "Trivy HIGH (not blocking):"
+            echo '```'
+            grep -E '^(Total|[a-z@].*\(.*\))' trivy-high.txt || echo "none"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-reports
+          path: |
+            gitleaks.sarif
+            trivy-high.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Static analysis. Needs the SONAR_HOST_URL and SONAR_TOKEN secrets; without them it only warns.
   sonar:
     name: SonarQube analysis
@@ -272,7 +340,7 @@ jobs:
 
   ci-gate:
     name: ci-gate
-    needs: [changes, lint-services, services, infra, frontend, sonar]
+    needs: [changes, lint-services, services, infra, frontend, sonar, security]
     if: always()
     runs-on: ubuntu-24.04
     steps:

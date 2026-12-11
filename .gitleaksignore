@@ -1,0 +1,6 @@
+# Reviewed false positives (Gitleaks fingerprints). Each one is a Terraform reference or a test value, not a secret.
+# jwtPrivateKey = tls_private_key.jwt.private_key_pem_pkcs8 (the key is generated at apply time, never in git)
+ef7978b27ce789e798a5ae989359f052d1e0a38d:infra/terraform/environments/prod/main.tf:generic-api-key:242
+b8dd753dc04ece416aca1aefd776eb694c512661:infra/terraform/environments/qa/main.tf:generic-api-key:236
+# password = "not-a-real-password" in a mocked plan test
+b8dd753dc04ece416aca1aefd776eb694c512661:infra/terraform/environments/qa/tests/qa.tftest.hcl:hashicorp-tf-password:146
