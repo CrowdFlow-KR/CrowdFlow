@@ -21,6 +21,18 @@ while IFS= read -r folder; do
   [[ "|$skip|" == *"|$folder|"* ]] || folders+=(--folder "$folder") # exact names, not patterns
 done < <(node -e 'for (const f of require(require("path").resolve(process.argv[1])).item) console.log(f.name)' "$collection")
 
+# ECS reports the services stable before the API Gateway VPC link reaches them, which answers 502/503
+# for a few minutes on a new environment. Wait until every service answers through the gateway.
+for path in /api/auth/me /api/venues /api/alerts /api/notifications/channels; do
+  for attempt in $(seq 1 60); do
+    code="$(curl -s -o /dev/null -w "%{http_code}" "$api$path" || echo 000)"
+    [[ "$code" =~ ^[234] ]] && break
+    [[ "$attempt" == 60 ]] && { echo "$path still answers $code after 10 minutes"; exit 1; }
+    sleep 10
+  done
+  echo "$path answers $code"
+done
+
 echo "Black-box tests through $api"
 export MSYS_NO_PATHCONV=1
 mkdir -p tests/e2e/results
