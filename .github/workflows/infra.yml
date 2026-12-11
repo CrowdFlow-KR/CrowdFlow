@@ -1,0 +1,104 @@
+# Terraform against a real lab account.
+#   Pull request to qa that touches infra: plan against QA, so the reviewer sees what would change.
+#   Manual run: plan or apply QA or Prod. Prod runs in the "production" environment, which waits for the
+#   reviewer's approval before the job starts.
+# State: ci/init.sh uses the account's S3 bucket if it exists (incremental) and bootstraps it if not.
+#
+# Secrets (per GitHub environment "qa" and "production"): AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
+# AWS_SESSION_TOKEN from the Learner Lab "AWS Details" (they expire every ~4 h).
+# Variable (per environment): TF_ACCOUNT, the workspace of the lab account (e.g. qa-2, prod-1).
+name: Infrastructure
+
+on:
+  pull_request:
+    branches: [qa]
+    paths:
+      - 'infra/terraform/**'
+      - '.github/workflows/infra.yml'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        options: [qa, prod]
+        default: qa
+      action:
+        description: plan only, or plan and apply
+        type: choice
+        options: [plan, apply]
+        default: plan
+
+# A plan can be cancelled by a newer one; an apply never is (it would leave the state locked).
+concurrency:
+  group: infra-${{ inputs.environment || 'qa' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    name: Terraform ${{ inputs.action || 'plan' }} (${{ inputs.environment || 'qa' }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: ${{ inputs.environment == 'prod' && 'production' || 'qa' }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment || 'qa' }}
+      TF_ACCOUNT: ${{ vars.TF_ACCOUNT }}
+      TF_IN_AUTOMATION: 'true'
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      # Lab credentials are pasted by hand; without them the plan is skipped instead of failing the PR.
+      - name: Lab credentials present
+        id: creds
+        env:
+          KEY: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        working-directory: .
+        run: |
+          if [ -z "$KEY" ] || [ -z "$TF_ACCOUNT" ]; then
+            echo "::warning::No AWS secrets or TF_ACCOUNT in the ${{ inputs.environment == 'prod' && 'production' || 'qa' }} environment: Terraform skipped."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.creds.outputs.ready == 'true'
+
+      - uses: hashicorp/setup-terraform@v3
+        if: steps.creds.outputs.ready == 'true'
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.creds.outputs.ready == 'true'
+        with:
+          aws-region: us-east-1
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+
+      - name: Init (S3 state if it exists, bootstrap if not)
+        if: steps.creds.outputs.ready == 'true'
+        run: ci/init.sh "$ENVIRONMENT" "$TF_ACCOUNT"
+
+      - name: Plan
+        if: steps.creds.outputs.ready == 'true'
+        run: |
+          terraform -chdir="environments/$ENVIRONMENT" plan -input=false -no-color -out=tfplan | tee plan.txt
+          {
+            echo '```'
+            grep -E '^(Plan:|No changes)' plan.txt || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply
+        if: steps.creds.outputs.ready == 'true' && inputs.action == 'apply'
+        run: terraform -chdir="environments/$ENVIRONMENT" apply -input=false -no-color tfplan
+
+      - name: Outputs
+        if: steps.creds.outputs.ready == 'true' && inputs.action == 'apply'
+        run: terraform -chdir="environments/$ENVIRONMENT" output -no-color | tee -a "$GITHUB_STEP_SUMMARY"

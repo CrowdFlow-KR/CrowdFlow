@@ -141,3 +141,12 @@ output "ecs_services" {
     total_tasks   = sum(values(module.ecs.desired_counts))
   }
 }
+
+# Read by ci/init.sh so an infra-only apply keeps the deployed images.
+output "image_tag" {
+  value = var.image_tag
+}
+
+output "web_image_tag" {
+  value = var.web_image_tag
+}

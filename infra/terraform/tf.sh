@@ -9,6 +9,10 @@
 #   ./tf.sh <account> apply <account>.tfplan
 #   ./tf.sh <account> output -raw ssh_via_bastion
 #   ./tf.sh <account> destroy
+#   ./tf.sh <account> migrate-state              # once: copy the old local state of <account> into S3
+#
+# State: S3 bucket crowdflow-tfstate-<account id> with the DynamoDB lock table crowdflow-tfstate-lock.
+# If the bucket exists Terraform uses it (incremental apply); if not, it is created first (bootstrap/).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -53,10 +57,52 @@ if ! grep -Eq '^TF_VAR_aws_account_id=[0-9]{12}[[:space:]]*$' "$env_file"; then
   exit 1
 fi
 
-export TF_ENV="$environment" TF_ACCOUNT_ENV="$env_file"
-docker compose run --rm --entrypoint sh terraform -c '
+account_id="$(grep -E '^TF_VAR_aws_account_id=' "$env_file" | cut -d= -f2 | tr -d '[:space:]')"
+bucket="crowdflow-tfstate-$account_id"
+export TF_ENV="$environment" TF_ACCOUNT_ENV="$env_file" TF_STATE_BUCKET="$bucket"
+
+# The backend of this folder is re-initialised when the account changes; the marker remembers the last one.
+marker="environments/$environment/.terraform/crowdflow-backend"
+if [[ "$(cat "$marker" 2>/dev/null)" != "$bucket" ]]; then
+  # Only a 404 means "no backend yet"; expired credentials or a denied call stop here.
+  if head="$(docker compose run --rm -T aws s3api head-bucket --bucket "$bucket" 2>&1)"; then
+    echo "State bucket $bucket found: incremental run."
+  elif grep -q "404" <<< "$head"; then
+    echo "State bucket $bucket not found: creating the backend first."
+    ./bootstrap/bootstrap.sh "$account"
+  else
+    echo "Cannot check the state bucket $bucket:"
+    echo "$head" | tail -n 3
+    exit 1
+  fi
+  init="reconfigure"
+else
+  init="skip"
+fi
+
+migrate="no"
+if [[ "${1:-}" == "migrate-state" ]]; then
+  migrate="yes"
+  local_state="environments/$environment/terraform.tfstate.d/$account/terraform.tfstate"
+  [[ -f "$local_state" ]] || { echo "No local state at $local_state: nothing to migrate."; exit 0; }
+  set -- state push "terraform.tfstate.d/$account/terraform.tfstate"
+fi
+
+docker compose run --rm --entrypoint sh -e TF_ENV -e TF_STATE_BUCKET -e INIT="$init" -e MIGRATE="$migrate" terraform -c '
   set -e
-  [ -d .terraform ] || terraform init -input=false
+  if [ "$INIT" = "reconfigure" ] || [ ! -d .terraform ]; then
+    terraform init -input=false -reconfigure \
+      -backend-config="bucket=$TF_STATE_BUCKET" \
+      -backend-config="key=$TF_ENV/terraform.tfstate" \
+      -backend-config="region=${AWS_DEFAULT_REGION:-us-east-1}" \
+      -backend-config="dynamodb_table=crowdflow-tfstate-lock" \
+      -backend-config="encrypt=true" > /dev/null
+    echo "$TF_STATE_BUCKET" > .terraform/crowdflow-backend
+  fi
   terraform workspace select -or-create "$0" > /dev/null
+  if [ "$MIGRATE" = "yes" ] && [ "$(terraform state list | wc -l)" -gt 0 ]; then
+    echo "The S3 state of $0 is not empty: refusing to overwrite it."
+    exit 1
+  fi
   exec terraform "$@"
 ' "$account" "$@"
