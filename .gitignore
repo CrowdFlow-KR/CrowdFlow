@@ -55,3 +55,7 @@ apps/desktop/test-results/
 # Postman local workspace (the shared collection lives in tests/e2e)
 .postman/
 postman/
+
+# Playwright
+apps/web/e2e-report/
+apps/web/test-results/
