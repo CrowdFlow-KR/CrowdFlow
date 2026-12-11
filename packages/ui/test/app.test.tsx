@@ -23,6 +23,7 @@ function backendFor(role: string) {
     .on('GET /api/venues/v-1/exits', { status: 200, body: [] })
     .on('GET /api/venues/v-1/connections', { status: 200, body: [] })
     .on('GET /api/venues/v-1/route-check', { status: 200, body: { valid: false, zonesWithoutExit: ['z-a'] } })
+    .on('GET /api/alerts', { status: 200, body: [] })
     .on('GET /api/auth/users', {
       status: 200,
       body: [
@@ -189,6 +190,38 @@ describe('venue layout forms', () => {
 
     expect(await screen.findByRole('cell', { name: 'Hall' })).toBeInTheDocument();
     expect(screen.getByText('100')).toBeInTheDocument(); // left for new zones
+  });
+});
+
+describe('crowd alerts', () => {
+  it('an operator reports a head count, sees the alert and the saga answer, then resolves it', async () => {
+    const alert = {
+      id: 'a-1', venueId: 'v-1', zoneId: 'z-a', zoneName: 'North stand', severity: 'WARNING', occupancy: 500, capacity: 600,
+      message: '', status: 'OPEN', notificationStatus: 'SENT', openedAt: '', acknowledgedBy: null, acknowledgedAt: null, resolvedAt: null,
+    };
+    const backend = backendFor('EMERGENCY_OPERATOR')
+      .on('POST /api/alerts/occupancy', { status: 201, body: alert })
+      .on('POST /api/alerts/a-1/acknowledge', { status: 200, body: { ...alert, status: 'ACKNOWLEDGED', acknowledgedBy: 'me@crowdflow.dev' } })
+      .on('POST /api/alerts/a-1/resolve', { status: 200, body: { ...alert, status: 'RESOLVED' } });
+    await renderSignedIn('EMERGENCY_OPERATOR', '/venues/v-1', backend);
+    const user = userEvent.setup();
+    const form = await screen.findByRole('form', { name: 'Head count' });
+    expect(screen.getByText('No active alerts.')).toBeInTheDocument();
+
+    await user.selectOptions(within(form).getByLabelText('Zone'), 'z-a');
+    await user.type(within(form).getByLabelText('People counted'), '500');
+    await user.click(within(form).getByRole('button', { name: 'Report' }));
+
+    const list = await screen.findByRole('list', { name: 'Active alerts' });
+    expect(within(list).getByText('WARNING')).toBeInTheDocument();
+    expect(within(list).getByText(/Notified/)).toBeInTheDocument();
+    expect(backend.callsTo('POST /api/alerts/occupancy')[0]?.body).toEqual({ venueId: 'v-1', zoneId: 'z-a', occupancy: 500 });
+
+    await user.click(within(list).getByRole('button', { name: 'Acknowledge' }));
+    expect(await within(list).findByText(/Acknowledged by me@crowdflow.dev/)).toBeInTheDocument();
+
+    await user.click(within(list).getByRole('button', { name: 'Resolve' }));
+    expect(await screen.findByText('No active alerts.')).toBeInTheDocument();
   });
 });
 
