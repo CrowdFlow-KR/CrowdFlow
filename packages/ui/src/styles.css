@@ -220,6 +220,11 @@ a {
   display: grid;
   gap: 14px;
 }
+.section__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: 12px 0 4px;
+}
 .inline-form {
   display: flex;
   flex-wrap: wrap;

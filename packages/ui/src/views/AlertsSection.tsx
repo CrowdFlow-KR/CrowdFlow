@@ -49,9 +49,11 @@ export function AlertsSection({ venueId, zones }: { venueId: string; zones: Zone
           {state.lastReport}
         </p>
       )}
-      <button className="button button--ghost" type="button" onClick={() => void vm.load()} disabled={state.loading}>
-        Refresh alerts
-      </button>
+      <div className="section__actions">
+        <button className="button button--ghost" type="button" onClick={() => void vm.load()} disabled={state.loading}>
+          Refresh alerts
+        </button>
+      </div>
       {state.alerts.length === 0 ? (
         <EmptyState>{state.loading ? 'Loading alerts…' : 'No active alerts.'}</EmptyState>
       ) : (
