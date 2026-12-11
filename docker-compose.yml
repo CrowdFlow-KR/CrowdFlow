@@ -1,7 +1,7 @@
 # Local development environment. Usage (from the repository root):
 #   cp .env.example .env        # then set ADMIN_PASSWORD and N8N_ENCRYPTION_KEY
 #   docker compose up -d --build --wait
-#   Swagger: auth http://localhost:8081/swagger-ui.html, venue http://localhost:8082/swagger-ui.html
+#   Swagger: auth :8081, venue :8082, alert :8084, notification :8085 (/swagger-ui.html on each)
 #   n8n:     http://localhost:5678 (audit log: http://localhost:5678/webhook/venue-audit)
 services:
   postgres:
@@ -94,6 +94,50 @@ services:
       kafka:
         condition: service_healthy
 
+  # DynamoDB Local for the alert service (DynamoDB in AWS).
+  dynamodb:
+    image: amazon/dynamodb-local:2.5.3
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+    ports:
+      - "8000:8000"
+
+  alert:
+    build:
+      context: ./services
+      dockerfile: alert/Dockerfile
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AUTH_JWKS_URI: http://auth:8081/.well-known/jwks.json
+      VENUE_URL: http://venue:8082
+      DYNAMODB_ENDPOINT: http://dynamodb:8000
+      DYNAMODB_CREATE_TABLES: "true"
+    ports:
+      - "8084:8084"
+    depends_on:
+      dynamodb:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+
+  notification:
+    build:
+      context: ./services
+      dockerfile: notification/Dockerfile
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/notification
+      DB_USER: crowdflow
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-crowdflow}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AUTH_JWKS_URI: http://auth:8081/.well-known/jwks.json
+      N8N_URL: http://n8n:5678
+    ports:
+      - "8085:8085"
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+
   # One-shot: imports and publishes the workflows of automation/n8n before n8n starts.
   n8n-import:
     image: n8nio/n8n:2.48.4
@@ -112,6 +156,8 @@ services:
       AUDIT_DB_PASSWORD: ${POSTGRES_PASSWORD:-crowdflow}
       AUTH_HEALTH_URL: http://auth:8081/actuator/health
       VENUE_HEALTH_URL: http://venue:8082/actuator/health
+      ALERT_HEALTH_URL: http://alert:8084/actuator/health
+      NOTIFICATION_HEALTH_URL: http://notification:8085/actuator/health
     volumes:
       - n8n-data:/home/node/.n8n
       - ./automation/n8n/workflows:/workflows:ro
