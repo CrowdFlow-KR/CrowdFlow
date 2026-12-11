@@ -28,7 +28,7 @@
       "position": [220, 300],
       "notes": "import.sh writes the health URLs of this environment in place of the __PLACEHOLDERS__ (docker compose: the containers; AWS: the monitoring listeners of the internal ALB).",
       "parameters": {
-        "jsCode": "const checkedAt = new Date().toISOString();\nreturn [\n  { json: { service: 'auth', url: '__AUTH_HEALTH_URL__', checkedAt } },\n  { json: { service: 'venue', url: '__VENUE_HEALTH_URL__', checkedAt } },\n];"
+        "jsCode": "const checkedAt = new Date().toISOString();\nreturn [\n  { json: { service: 'auth', url: '__AUTH_HEALTH_URL__', checkedAt } },\n  { json: { service: 'venue', url: '__VENUE_HEALTH_URL__', checkedAt } },\n  { json: { service: 'alert', url: '__ALERT_HEALTH_URL__', checkedAt } },\n  { json: { service: 'notification', url: '__NOTIFICATION_HEALTH_URL__', checkedAt } },\n];"
       }
     },
     {
