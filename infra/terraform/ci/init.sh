@@ -44,7 +44,9 @@ terraform -chdir="$dir" workspace select -or-create "$workspace"
 if [[ "$state" == "existing" ]]; then
   for name in image_tag web_image_tag; do
     var="TF_VAR_$name"
-    if [[ -z "${!var:-}" ]] && current="$(terraform -chdir="$dir" output -raw "$name" 2>/dev/null)"; then
+    # An emptied state (after a destroy) has no outputs: Terraform then prints a warning, not a tag.
+    current="$(terraform -chdir="$dir" output -no-color -raw "$name" 2>/dev/null || true)"
+    if [[ -z "${!var:-}" && "$current" =~ ^[A-Za-z0-9._-]+$ ]]; then
       echo "$var=$current" >> "$env_out"
       echo "Keeping $name=$current"
     fi
