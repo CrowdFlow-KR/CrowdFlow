@@ -82,7 +82,7 @@ export class VenueRepository {
   }
 }
 
-/** Crowd alerts (RF-12, RF-13): head counts open or raise an alert; operators acknowledge and resolve it. */
+/** Crowd alerts: head counts open or raise an alert; operators acknowledge and resolve it. */
 export class AlertRepository {
   constructor(private readonly http: HttpClient) {}
 

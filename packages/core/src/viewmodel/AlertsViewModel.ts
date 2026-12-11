@@ -11,7 +11,7 @@ export interface AlertsState {
   error: string | null;
 }
 
-/** Live alerts of one venue: report a head count per zone, then acknowledge and resolve (RF-12, RF-13). */
+/** Live alerts of one venue: report a head count per zone, then acknowledge and resolve. */
 export class AlertsViewModel extends ViewModel<AlertsState> {
   constructor(
     private readonly alerts: AlertRepository,
