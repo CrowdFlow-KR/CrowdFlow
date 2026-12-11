@@ -155,3 +155,14 @@ variable "bastion_elastic_ip" {
   type        = bool
   default     = true
 }
+
+variable "api_rate_limit" {
+  description = "API Gateway steady requests per second. Prod: holds the 100,000-request test at 400 req/s with room for peaks"
+  type        = number
+  default     = 1000
+}
+
+variable "api_burst_limit" {
+  type    = number
+  default = 2000
+}

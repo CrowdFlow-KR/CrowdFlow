@@ -385,6 +385,9 @@ module "api_gateway" {
 
   name = local.name
 
+  throttling_rate_limit  = var.api_rate_limit
+  throttling_burst_limit = var.api_burst_limit
+
   # Private entry: the gateway reaches the internal ALB through a VPC link.
   alb_dns_name = var.private_entry ? null : module.alb.dns_name
   vpc_link = var.private_entry ? {

@@ -106,3 +106,14 @@ variable "bastion_elastic_ip" {
   type        = bool
   default     = false
 }
+
+variable "api_rate_limit" {
+  description = "API Gateway steady requests per second. QA: low on purpose, the load test shows it saturating"
+  type        = number
+  default     = 50
+}
+
+variable "api_burst_limit" {
+  type    = number
+  default = 100
+}
