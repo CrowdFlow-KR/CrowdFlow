@@ -2475,7 +2475,7 @@
     },
     {
       "name": "8. Automation (n8n)",
-      "description": "n8n consumes venue.changed asynchronously, so this request is repeated (once per second, up to 20 times) until the six events of the run are in the audit log.",
+      "description": "n8n works asynchronously, so each request here is repeated (once per second) until the result shows up: the six venue events in the audit log (WF2), the OPERATOR created in folder 2 in the onboarding log (WF3) and a health check of every service (WF4, runs every minute).",
       "item": [
         {
           "name": "n8n wrote all events of the venue to the audit log",
@@ -2546,6 +2546,123 @@
                   "key": "venueId",
                   "value": "{{venueId}}"
                 }
+              ]
+            }
+          }
+        },
+        {
+          "name": "n8n onboarded the new OPERATOR user (WF3)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Wait a little between retries: processing is asynchronous.",
+                  "if (pm.collectionVariables.get(\"onboardingAttempts\")) { setTimeout(() => {}, 1000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const attempts = Number(pm.collectionVariables.get(\"onboardingAttempts\") || 0) + 1;",
+                  "const users = pm.response.code === 200 ? pm.response.json() : [];",
+                  "if (users.length === 0 && attempts < 30) {",
+                  "    pm.collectionVariables.set(\"onboardingAttempts\", attempts);",
+                  "    pm.execution.setNextRequest(pm.info.requestName); // try again",
+                  "    return;",
+                  "}",
+                  "pm.collectionVariables.unset(\"onboardingAttempts\");",
+                  "",
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"the user created by the Super Admin was onboarded once\", () => {",
+                  "    pm.expect(users).to.have.lengthOf(1);",
+                  "    pm.expect(users[0].email).to.eql(pm.collectionVariables.get(\"operatorEmail\"));",
+                  "    pm.expect(users[0].roles).to.eql(\"EMERGENCY_OPERATOR\");",
+                  "});",
+                  "pm.test(\"a welcome message was prepared\", () => {",
+                  "    pm.expect(users[0].welcomeMessage).to.include(\"Welcome to CrowdFlow\").and.include(users[0].email);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{n8nUrl}}/webhook/user-onboarding?email={{operatorEmail}}",
+              "host": [
+                "{{n8nUrl}}"
+              ],
+              "path": [
+                "webhook",
+                "user-onboarding"
+              ],
+              "query": [
+                {
+                  "key": "email",
+                  "value": "{{operatorEmail}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "n8n health monitor checked every service (WF4)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The schedule runs once a minute: wait between retries.",
+                  "if (pm.collectionVariables.get(\"healthAttempts\")) { setTimeout(() => {}, 2000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const attempts = Number(pm.collectionVariables.get(\"healthAttempts\") || 0) + 1;",
+                  "const services = pm.response.code === 200 ? pm.response.json() : [];",
+                  "const names = services.map(s => s.service);",
+                  "const allUp = [\"auth\", \"venue\"].every(n => services.some(s => s.service === n && s.status === \"UP\"));",
+                  "if (!allUp && attempts < 45) {",
+                  "    pm.collectionVariables.set(\"healthAttempts\", attempts);",
+                  "    pm.execution.setNextRequest(pm.info.requestName); // try again",
+                  "    return;",
+                  "}",
+                  "pm.collectionVariables.unset(\"healthAttempts\");",
+                  "",
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"auth and venue are monitored\", () => pm.expect(names).to.include.members([\"auth\", \"venue\"]));",
+                  "pm.test(\"the last check of every service is UP\", () => {",
+                  "    services.filter(s => [\"auth\", \"venue\"].includes(s.service)).forEach(s => {",
+                  "        pm.expect(s.status, s.service + \": \" + s.detail).to.eql(\"UP\");",
+                  "        pm.expect(s.httpStatus).to.eql(200);",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{n8nUrl}}/webhook/service-health",
+              "host": [
+                "{{n8nUrl}}"
+              ],
+              "path": [
+                "webhook",
+                "service-health"
               ]
             }
           }

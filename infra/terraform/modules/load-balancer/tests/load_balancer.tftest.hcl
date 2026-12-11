@@ -24,6 +24,7 @@ variables {
       health_path   = "/actuator/health/readiness"
       path_patterns = ["/api/auth/*"]
       priority      = 10
+      direct_port   = true
     }
   }
 }
@@ -66,5 +67,19 @@ run "each_service_has_a_path_rule" {
   assert {
     condition     = aws_lb_target_group.this["auth"].health_check[0].path == "/actuator/health/readiness"
     error_message = "the service target group checks the readiness probe"
+  }
+}
+
+run "monitoring_listener_stays_inside_the_vpc" {
+  command = plan
+
+  assert {
+    condition     = keys(aws_lb_listener.direct) == ["auth"] && aws_lb_listener.direct["auth"].port == 8081
+    error_message = "a service with direct_port gets a listener on its own port"
+  }
+
+  assert {
+    condition     = aws_vpc_security_group_ingress_rule.direct["auth"].cidr_ipv4 == "10.11.0.0/16"
+    error_message = "the monitoring listener only accepts traffic from the VPC"
   }
 }

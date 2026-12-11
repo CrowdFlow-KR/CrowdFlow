@@ -1,7 +1,10 @@
 #!/bin/sh
 # Runs once before n8n starts (service n8n-import in docker-compose.yml).
 # Imports the credentials and workflows of this folder and publishes them, so the
-# Kafka trigger and the audit webhook are live as soon as n8n is up.
+# Kafka triggers, the schedule and the webhooks are live as soon as n8n is up:
+#   venue-events + venue-audit-api        WF2 venue audit (venue.changed)
+#   user-onboarding + user-onboarding-api WF3 user onboarding (user.created)
+#   health-monitor + health-monitor-api   WF4 health monitor (every minute)
 # Running it again overwrites the workflows with the versions in git.
 set -eu
 
@@ -35,8 +38,17 @@ cat > "$credentials" <<EOF
 EOF
 
 n8n import:credentials --input="$credentials"
-n8n import:workflow --separate --input=/workflows
 
-for id in CfVenueEvents001 CfVenueAudit0001; do
+# Environment-specific values go into a copy of the workflows: the health URLs of WF4.
+workflows=/tmp/workflows
+rm -rf "$workflows" && mkdir -p "$workflows"
+for file in /workflows/*.json; do
+  sed -e "s|__AUTH_HEALTH_URL__|${AUTH_HEALTH_URL:-http://auth:8081/actuator/health}|g" \
+      -e "s|__VENUE_HEALTH_URL__|${VENUE_HEALTH_URL:-http://venue:8082/actuator/health}|g" \
+      "$file" > "$workflows/$(basename "$file")"
+done
+n8n import:workflow --separate --input="$workflows"
+
+for id in CfVenueEvents001 CfVenueAudit0001 CfUserOnboard001 CfUserOnbApi0001 CfHealthMon00001 CfHealthApi00001; do
   n8n publish:workflow --id="$id"
 done

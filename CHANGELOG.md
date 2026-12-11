@@ -27,6 +27,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   after every deployment (CF-79).
 - `release.yml` tags `vX.Y.Z` and publishes the GitHub release from this file; `apps.yml` builds the web,
   `.exe`, `.dmg` and APK per environment and copies them to S3; SonarQube step in CI (CF-79, CF-102).
+- auth publishes `user.created` on Kafka after a registration commits (CF-90, ADR-13).
+- n8n WF3 user onboarding (welcome message per new user) and WF4 health monitor (auth and venue every
+  minute, alert on DOWN), with read APIs checked by Newman. The internal ALB has a VPC-only monitoring
+  listener per service for them (CF-90).
 - `terraform output` inventory: VPCs, subnets, security groups, target groups, instances and task counts (CF-78).
 
 ### Changed

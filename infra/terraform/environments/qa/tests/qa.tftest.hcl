@@ -122,6 +122,11 @@ run "venue_uses_its_own_rds_kafka_and_the_jwks_of_auth" {
     outputs = {
       dns_name          = "crowdflow-qa-alb-123.us-east-1.elb.amazonaws.com"
       security_group_id = "sg-alb"
+      listener_arn      = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/alb/1/2"
+      direct_urls = {
+        auth  = "http://crowdflow-qa-alb-123.us-east-1.elb.amazonaws.com:8081"
+        venue = "http://crowdflow-qa-alb-123.us-east-1.elb.amazonaws.com:8082"
+      }
       target_group_arns = {
         web   = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/1"
         auth  = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/auth/1"
@@ -215,5 +220,26 @@ run "qa_is_small_on_purpose" {
   assert {
     condition     = var.az_count == 2 && var.endpoint_az_count == 1
     error_message = "QA uses two AZs and one AZ of endpoints"
+  }
+}
+
+run "auth_announces_new_users_on_kafka" {
+  command = plan
+
+  # Tests run in the "default" workspace, which the check rightly flags.
+  expect_failures = [check.known_account]
+
+  override_module {
+    target = module.kafka
+    outputs = {
+      bootstrap_brokers = "kafka.crowdflow.local:9092"
+      security_group_id = "sg-kafka"
+      service_name      = "kafka"
+    }
+  }
+
+  assert {
+    condition     = local.services.auth.environment.EVENTS_ENABLED == "true" && local.services.auth.environment.KAFKA_BOOTSTRAP_SERVERS == "kafka.crowdflow.local:9092"
+    error_message = "auth publishes user.created on Kafka for the n8n onboarding workflow"
   }
 }

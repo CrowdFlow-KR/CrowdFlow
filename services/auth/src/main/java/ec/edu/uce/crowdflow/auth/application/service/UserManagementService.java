@@ -4,6 +4,7 @@ import ec.edu.uce.crowdflow.auth.application.port.in.ManageUsersUseCase;
 import ec.edu.uce.crowdflow.auth.application.port.in.RegisterUserUseCase;
 import ec.edu.uce.crowdflow.auth.application.port.out.PasswordHasher;
 import ec.edu.uce.crowdflow.auth.application.port.out.RefreshTokenStore;
+import ec.edu.uce.crowdflow.auth.application.port.out.UserEventPublisher;
 import ec.edu.uce.crowdflow.auth.application.port.out.UserRepository;
 import ec.edu.uce.crowdflow.auth.domain.exception.SelfLockoutException;
 import ec.edu.uce.crowdflow.auth.domain.exception.UserAlreadyExistsException;
@@ -27,13 +28,15 @@ public class UserManagementService implements RegisterUserUseCase, ManageUsersUs
     private final UserRepository users;
     private final PasswordHasher passwordHasher;
     private final RefreshTokenStore refreshTokens;
+    private final UserEventPublisher events;
     private final Clock clock;
 
     public UserManagementService(UserRepository users, PasswordHasher passwordHasher,
-            RefreshTokenStore refreshTokens, Clock clock) {
+            RefreshTokenStore refreshTokens, UserEventPublisher events, Clock clock) {
         this.users = users;
         this.passwordHasher = passwordHasher;
         this.refreshTokens = refreshTokens;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -49,7 +52,10 @@ public class UserManagementService implements RegisterUserUseCase, ManageUsersUs
         }
         User user = User.create(email, passwordHasher.hash(command.password()), command.fullName(),
                 command.roles(), clock.instant());
-        return users.save(user);
+        User saved = users.save(user);
+        // Starts the onboarding workflow in n8n (WF3) once the transaction commits.
+        events.userRegistered(saved);
+        return saved;
     }
 
     @Override

@@ -1,0 +1,135 @@
+{
+  "id": "CfHealthMon00001",
+  "name": "WF4 Health monitor",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all"
+  },
+  "nodes": [
+    {
+      "id": "9c4a4f61-0005-4d50-9d05-000000000001",
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 300],
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "minutes", "minutesInterval": 1 }]
+        }
+      }
+    },
+    {
+      "id": "9c4a4f61-0005-4d50-9d05-000000000002",
+      "name": "Services",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "notes": "import.sh writes the health URLs of this environment in place of the __PLACEHOLDERS__ (docker compose: the containers; AWS: the monitoring listeners of the internal ALB).",
+      "parameters": {
+        "jsCode": "const checkedAt = new Date().toISOString();\nreturn [\n  { json: { service: 'auth', url: '__AUTH_HEALTH_URL__', checkedAt } },\n  { json: { service: 'venue', url: '__VENUE_HEALTH_URL__', checkedAt } },\n];"
+      }
+    },
+    {
+      "id": "9c4a4f61-0005-4d50-9d05-000000000003",
+      "name": "GET /actuator/health",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300],
+      "notes": "3 s timeout. A refused connection or a timeout does not stop the flow: the next node turns it into DOWN.",
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "timeout": 3000,
+          "response": {
+            "response": { "fullResponse": true, "neverError": true }
+          }
+        }
+      }
+    },
+    {
+      "id": "9c4a4f61-0005-4d50-9d05-000000000004",
+      "name": "UP or DOWN",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 300],
+      "parameters": {
+        "jsCode": "const services = $('Services').all();\nreturn $input.all().map((item, i) => {\n  const target = services[i].json;\n  const r = item.json;\n  const httpStatus = typeof r.statusCode === 'number' ? r.statusCode : null;\n  const body = typeof r.body === 'string' ? (() => { try { return JSON.parse(r.body); } catch { return {}; } })() : (r.body ?? {});\n  const up = httpStatus === 200 && body.status === 'UP';\n  const detail = up ? 'UP' : (r.error?.message ?? r.message ?? `HTTP ${httpStatus} ${body.status ?? ''}`.trim());\n  return { json: { service: target.service, checkedAt: target.checkedAt, status: up ? 'UP' : 'DOWN', httpStatus, detail: String(detail).slice(0, 300) } };\n});"
+      }
+    },
+    {
+      "id": "9c4a4f61-0005-4d50-9d05-000000000005",
+      "name": "Write health log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [880, 300],
+      "notes": "Keeps two days of checks.",
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH purge AS (DELETE FROM service_health WHERE checked_at < now() - interval '2 days')\nINSERT INTO service_health (checked_at, service, status, http_status, detail)\nSELECT (h->>'checkedAt')::timestamptz, h->>'service', h->>'status', (h->>'httpStatus')::int, h->>'detail'\nFROM (SELECT $1::jsonb AS h) AS input\nON CONFLICT (checked_at, service) DO NOTHING\nRETURNING service, status, detail;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify($json) }}"
+        }
+      },
+      "credentials": {
+        "postgres": { "id": "CfPostgresAudit1", "name": "CrowdFlow audit database" }
+      }
+    },
+    {
+      "id": "9c4a4f61-0005-4d50-9d05-000000000006",
+      "name": "Is it down?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1100, 300],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "c5d6e7f8-0005-4d50-9d05-000000000001",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "DOWN",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9c4a4f61-0005-4d50-9d05-000000000007",
+      "name": "Alert: service down",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [1320, 220],
+      "notes": "Fails the execution, so the outage shows up in red in the n8n executions list (and in the error email once SMTP is configured).",
+      "parameters": {
+        "errorMessage": "={{ $json.service }} is DOWN: {{ $json.detail }}"
+      }
+    }
+  ],
+  "connections": {
+    "Every minute": {
+      "main": [[{ "node": "Services", "type": "main", "index": 0 }]]
+    },
+    "Services": {
+      "main": [[{ "node": "GET /actuator/health", "type": "main", "index": 0 }]]
+    },
+    "GET /actuator/health": {
+      "main": [[{ "node": "UP or DOWN", "type": "main", "index": 0 }]]
+    },
+    "UP or DOWN": {
+      "main": [[{ "node": "Write health log", "type": "main", "index": 0 }]]
+    },
+    "Write health log": {
+      "main": [[{ "node": "Is it down?", "type": "main", "index": 0 }]]
+    },
+    "Is it down?": {
+      "main": [[{ "node": "Alert: service down", "type": "main", "index": 0 }], []]
+    }
+  },
+  "pinData": {}
+}

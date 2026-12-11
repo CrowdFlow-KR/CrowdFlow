@@ -29,6 +29,8 @@ variable "targets" {
     health_path   = optional(string, "/")
     path_patterns = optional(list(string), [])
     priority      = optional(number)
+    # Extra listener on the target's port, reachable from the VPC only (health checks, metrics)
+    direct_port = optional(bool, false)
   }))
 }
 

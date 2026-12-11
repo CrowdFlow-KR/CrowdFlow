@@ -1,0 +1,64 @@
+{
+  "id": "CfUserOnbApi0001",
+  "name": "WF3 User onboarding API",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  },
+  "nodes": [
+    {
+      "id": "8b3f3e50-0004-4c40-9c04-000000000001",
+      "name": "GET /webhook/user-onboarding",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "2b6e4d1a-7c3f-4e8a-9d2b-5f0a1c3e7b02",
+      "notes": "Read-only view of the onboarding log. Optional query parameter: email.",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "user-onboarding",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "8b3f3e50-0004-4c40-9c04-000000000002",
+      "name": "Read onboarding log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [260, 300],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT coalesce(json_agg(json_build_object(\n         'userId', user_id, 'email', email, 'fullName', full_name, 'roles', roles,\n         'registeredAt', registered_at, 'receivedAt', received_at, 'welcomeMessage', welcome_message)\n         ORDER BY registered_at), '[]'::json) AS users\nFROM user_onboarding\nWHERE $1 = '' OR email = lower($1);",
+        "options": {
+          "queryReplacement": "={{ $json.query.email ?? '' }}"
+        }
+      },
+      "credentials": {
+        "postgres": { "id": "CfPostgresAudit1", "name": "CrowdFlow audit database" }
+      }
+    },
+    {
+      "id": "8b3f3e50-0004-4c40-9c04-000000000003",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [520, 300],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.users) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "GET /webhook/user-onboarding": {
+      "main": [[{ "node": "Read onboarding log", "type": "main", "index": 0 }]]
+    },
+    "Read onboarding log": {
+      "main": [[{ "node": "Respond", "type": "main", "index": 0 }]]
+    }
+  },
+  "pinData": {}
+}

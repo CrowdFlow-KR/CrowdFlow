@@ -1,8 +1,8 @@
-# n8n: venue automation
+# n8n: CrowdFlow automation
 
-n8n belongs to the venue domain, but the venue service does not know it exists:
-venue only publishes `venue.changed` events (through its transactional outbox), and n8n
-consumes them. Adding or changing an automation never touches the service code.
+The services do not know n8n exists: they only publish events on Kafka (`venue.changed` from venue's
+transactional outbox, `user.created` from auth) and expose `/actuator/health`. n8n consumes the events and
+polls the health endpoints. Adding or changing an automation never touches the service code.
 
 ## Workflows
 
@@ -10,6 +10,33 @@ consumes them. Adding or changing an automation never touches the service code.
 |---|---|---|
 | `workflows/venue-events.json` | Kafka `venue.changed`, consumer group `n8n-venue` | Writes every event to the audit log, then routes it by type |
 | `workflows/venue-audit-api.json` | `GET /webhook/venue-audit?venueId=<uuid>` | Returns the audit log (all venues if `venueId` is missing). Used by the e2e tests |
+| `workflows/user-onboarding.json` (WF3) | Kafka `user.created`, consumer group `n8n-onboarding` | Records the new user once and prepares the welcome message |
+| `workflows/user-onboarding-api.json` | `GET /webhook/user-onboarding?email=<email>` | Returns the onboarding log. Used by the e2e tests |
+| `workflows/health-monitor.json` (WF4) | Every minute | `GET /actuator/health` of auth and venue (3 s timeout), writes UP/DOWN, fails the execution when a service is down |
+| `workflows/health-monitor-api.json` | `GET /webhook/service-health` | Last check of each service and the failures of the last hour. Used by the e2e tests |
+
+WF1 (alert dispatch from the notification service) arrives with that service.
+
+### user-onboarding (WF3)
+
+```
+auth: register user ──commit──> user.created ──> Record onboarding + welcome message (skip duplicates)
+```
+
+auth publishes after the registration commits, so a rolled-back registration is never announced (ADR-13).
+`user_onboarding.user_id` is the primary key: a repeated event inserts nothing. The welcome message is stored
+with the user; the email node is added once the SMTP credentials exist (they will live in n8n, never in git).
+
+### health-monitor (WF4)
+
+```
+Every minute ──> Services (auth, venue) ──> GET /actuator/health ──> UP or DOWN ──> Write health log ──> DOWN? ──> Alert (failed execution)
+```
+
+The URLs are written into the workflow by `import.sh` from `AUTH_HEALTH_URL` and `VENUE_HEALTH_URL`:
+the containers in docker compose, the **monitoring listeners of the internal ALB** in AWS (ports 8081 and
+8082, open only to the VPC, so actuator is never published through API Gateway). A refused connection or a
+timeout is recorded as DOWN instead of stopping the workflow. Two days of checks are kept.
 
 ### venue-events
 
@@ -28,13 +55,14 @@ venue.changed ──> Write audit log (skip duplicates) ──> Route by event t
   The notification channel (email or Telegram) is not chosen yet, so those steps are placeholders
   (`No Operation` nodes). Replace them with the real node when the channel is decided.
 
-The audit table lives in the `automation` database (`deploy/local/postgres/automation.sql`),
+The audit, onboarding and health tables live in the `automation` database (`deploy/local/postgres/automation.sql`),
 separate from the databases of the services.
 
 ## How it starts
 
 `docker compose up` runs `n8n-import` first (`import.sh`): it creates the Kafka and Postgres
-credentials from environment variables, imports both workflows and publishes them. Then `n8n`
+credentials from environment variables, writes the health URLs into a copy of the workflows, imports
+them and publishes them. Then `n8n`
 starts with the workflows already active. Every start re-imports the files, so **git is the
 source of truth**.
 
@@ -56,4 +84,8 @@ Required in `.env`: `N8N_ENCRYPTION_KEY` (see `.env.example`).
 
 ```bash
 curl "http://localhost:5678/webhook/venue-audit?venueId=<venue id>"
+curl "http://localhost:5678/webhook/user-onboarding?email=<email>"
+curl "http://localhost:5678/webhook/service-health"
 ```
+
+Folder "8. Automation (n8n)" of the Postman collection checks all three, in CI and after every deployment.

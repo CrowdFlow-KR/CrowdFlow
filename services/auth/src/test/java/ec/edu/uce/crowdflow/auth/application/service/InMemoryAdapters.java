@@ -3,6 +3,7 @@ package ec.edu.uce.crowdflow.auth.application.service;
 import ec.edu.uce.crowdflow.auth.application.port.out.PasswordHasher;
 import ec.edu.uce.crowdflow.auth.application.port.out.RefreshTokenStore;
 import ec.edu.uce.crowdflow.auth.application.port.out.TokenIssuer;
+import ec.edu.uce.crowdflow.auth.application.port.out.UserEventPublisher;
 import ec.edu.uce.crowdflow.auth.application.port.out.UserRepository;
 import ec.edu.uce.crowdflow.auth.domain.model.RefreshToken;
 import ec.edu.uce.crowdflow.auth.domain.model.User;
@@ -96,6 +97,16 @@ final class InMemoryAdapters {
     }
 
     /** A clock the test can move forward. */
+    /** Records the users announced through the event port. */
+    static final class RecordingUserEvents implements UserEventPublisher {
+        final List<User> registered = new ArrayList<>();
+
+        @Override
+        public void userRegistered(User user) {
+            registered.add(user);
+        }
+    }
+
     static final class MutableClock extends Clock {
         private Instant now;
 
