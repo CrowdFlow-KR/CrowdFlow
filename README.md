@@ -96,13 +96,18 @@ Every pull request runs `ci.yml` (unit + functional tests, coverage, Terraform f
 frontend typecheck/tests/build, only for the parts that changed) and `qa-tests.yml` (full stack with e2e tests in Newman and load tests in k6).
 
 Work goes `feature/CF-<ticket>-<name>` → `dev` → `qa` → `main`, always through pull requests.
-`release.yml` builds the images and pushes them to ECR; it is started by hand because the
-AWS Academy Learner Lab credentials expire every few hours.
+A push to `qa` deploys QA (`deploy.yml`); a push to `main` deploys Prod after the reviewer approves the
+`production` environment, then `release.yml` tags `vX.Y.Z`. `infra.yml`, `apps.yml` and `load.yml` cover
+Terraform, the installable apps and the 100,000-request test. Details and the one-time GitHub setup:
+[CONTRIBUTING.md](CONTRIBUTING.md#pipelines).
 
 ## Documentation
 
-- [docs/decisions.md](docs/decisions.md): architecture decisions (no SAGA, outbox, n8n, JWT, Terraform workspaces)
-- [docs/design-principles.md](docs/design-principles.md): SOLID, DRY, KISS/YAGNI, coupling and cohesion, with examples from the code
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): Mermaid diagrams of an environment and of the pipeline
+- [docs/decisions.md](docs/decisions.md): architecture decisions ADR-1..13 (outbox, n8n, JWT, private entry, events)
+- [docs/design-principles.md](docs/design-principles.md): SOLID, DRY, KISS/YAGNI and a per-service table of patterns with the exact classes
+- [docs/COSTS.md](docs/COSTS.md): yearly cost of QA and Prod · [docs/SLA.md](docs/SLA.md): service levels and how they are measured
+- [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md): evidence checklist for the QA and Prod videos · [docs/STATUS.md](docs/STATUS.md): delivery status
 - [services/auth/README.md](services/auth/README.md), [services/venue/README.md](services/venue/README.md)
 - [automation/n8n/README.md](automation/n8n/README.md)
 - [apps/README.md](apps/README.md)
