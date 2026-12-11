@@ -27,6 +27,7 @@ export function createMobileServices(): Services {
   return createServices({
     authUrl,
     venueUrl: process.env.EXPO_PUBLIC_VENUE_URL ?? (process.env.EXPO_PUBLIC_AUTH_URL ? authUrl : 'http://10.0.2.2:8082'),
+    alertUrl: process.env.EXPO_PUBLIC_ALERT_URL ?? (process.env.EXPO_PUBLIC_AUTH_URL ? authUrl : 'http://10.0.2.2:8084'),
     tokenStorage: Platform.OS === 'web' ? webTokenStorage : secureTokenStorage,
   });
 }

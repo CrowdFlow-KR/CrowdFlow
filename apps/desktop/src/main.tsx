@@ -14,6 +14,7 @@ declare global {
 const services = createServices({
   authUrl: import.meta.env.VITE_AUTH_URL ?? 'http://localhost:8081',
   venueUrl: import.meta.env.VITE_VENUE_URL ?? import.meta.env.VITE_AUTH_URL ?? 'http://localhost:8082',
+  alertUrl: import.meta.env.VITE_ALERT_URL ?? import.meta.env.VITE_AUTH_URL ?? 'http://localhost:8084',
   tokenStorage: window.crowdflow.tokenStorage,
 });
 
