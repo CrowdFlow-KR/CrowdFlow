@@ -1,7 +1,7 @@
 # Private subnets have no route to the internet (no NAT Gateway in the Learner Lab). These endpoints
 # let Fargate tasks in those subnets pull images from ECR, write logs and read their secrets.
 #   Interface endpoints: ECR API, ECR registry, CloudWatch Logs, Secrets Manager (billed per hour and AZ).
-#   Gateway endpoint: S3, where ECR keeps the image layers (free).
+#   Gateway endpoints: S3, where ECR keeps the image layers, and DynamoDB for the alert service (free).
 
 resource "aws_security_group" "this" {
   name        = "${var.name}-endpoints-sg"
@@ -40,4 +40,13 @@ resource "aws_vpc_endpoint" "s3" {
   route_table_ids   = var.route_table_ids
 
   tags = { Name = "${var.name}-s3" }
+}
+
+resource "aws_vpc_endpoint" "dynamodb" {
+  vpc_id            = var.vpc_id
+  service_name      = "com.amazonaws.${var.region}.dynamodb"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = var.route_table_ids
+
+  tags = { Name = "${var.name}-dynamodb" }
 }
