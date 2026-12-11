@@ -41,6 +41,10 @@ jobs:
               - 'services/auth/**'
             venue:
               - 'services/venue/**'
+            alert:
+              - 'services/alert/**'
+            notification:
+              - 'services/notification/**'
             infra:
               - 'infra/**'
               - '.github/workflows/ci.yml'
@@ -59,7 +63,7 @@ jobs:
       - name: Services matrix
         id: matrix
         env:
-          ALL: '["auth","venue"]'
+          ALL: '["auth","venue","alert","notification"]'
           CHANGED: ${{ steps.filter.outputs.changes || '[]' }}
           SHARED: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.shared == 'true' }}
         run: |

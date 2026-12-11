@@ -40,7 +40,7 @@ permissions:
   contents: read
 
 env:
-  SERVICES: '["auth","venue","web"]'
+  SERVICES: '["auth","venue","alert","notification","web"]'
 
 jobs:
   prepare:
@@ -83,6 +83,10 @@ jobs:
               - 'services/auth/**'
             venue:
               - 'services/venue/**'
+            alert:
+              - 'services/alert/**'
+            notification:
+              - 'services/notification/**'
             web:
               - 'apps/web/**'
               - 'packages/**'
@@ -98,7 +102,7 @@ jobs:
           if [ "$MANUAL" = true ]; then
             build="$SERVICES"
           elif [ "$SHARED" = true ]; then
-            build="$(jq -c --argjson changed "$CHANGED" '. as $all | ["auth","venue"] + ($changed | map(select(. as $s | $all | index($s)))) | unique' <<< "$SERVICES")"
+            build="$(jq -c --argjson changed "$CHANGED" '. as $all | ["auth","venue","alert","notification"] + ($changed | map(select(. as $s | $all | index($s)))) | unique' <<< "$SERVICES")"
           else
             build="$(jq -c --argjson all "$SERVICES" '[.[] | select(. as $s | $all | index($s))]' <<< "$CHANGED")"
           fi
@@ -222,7 +226,7 @@ jobs:
       - name: Wait until the services are stable
         run: |
           cluster="$(terraform -chdir="environments/$ENVIRONMENT" output -raw ecs_cluster)"
-          aws ecs wait services-stable --cluster "$cluster" --services auth venue
+          aws ecs wait services-stable --cluster "$cluster" --services auth venue alert notification
 
       - name: Black-box tests (Newman) through the API Gateway
         run: |
