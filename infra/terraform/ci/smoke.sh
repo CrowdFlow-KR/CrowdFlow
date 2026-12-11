@@ -26,7 +26,7 @@ export MSYS_NO_PATHCONV=1
 mkdir -p tests/e2e/results
 docker run --rm -v "$PWD/tests/e2e:/etc/newman" postman/newman:6.1.3-alpine \
   run CrowdFlow.postman_collection.json -e CrowdFlow-Local.postman_environment.json \
-  --env-var "authUrl=$api" --env-var "venueUrl=$api" \
+  --env-var "authUrl=$api" --env-var "venueUrl=$api" --env-var "alertUrl=$api" --env-var "notificationUrl=$api" \
   --env-var "n8nUrl=$n8n" --env-var "adminEmail=$admin_email" --env-var "adminPassword=$admin_password" \
   "${folders[@]}" \
   --reporters cli,junit --reporter-junit-export "results/$report.xml"

@@ -4,6 +4,7 @@ import { VenueDetailViewModel, type VenueDetailState } from '@crowdflow/core';
 import { useServices } from '../ServicesContext';
 import { useScreen, useViewModel } from '../useViewModel';
 import { EmptyState, ErrorBanner, Field, Stat, toNumber } from '../components/common';
+import { AlertsSection } from './AlertsSection';
 
 export function VenueDetailView() {
   const { venueId = '' } = useParams();
@@ -48,6 +49,7 @@ export function VenueDetailView() {
 
       <ErrorBanner message={state.error} />
 
+      <AlertsSection venueId={venue.id} zones={state.zones} />
       <ZonesSection vm={vm} state={state} canConfigure={canConfigure} />
       <ExitsSection vm={vm} state={state} canConfigure={canConfigure} />
       <ConnectionsSection vm={vm} state={state} canConfigure={canConfigure} />

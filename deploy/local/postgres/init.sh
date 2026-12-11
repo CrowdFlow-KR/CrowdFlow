@@ -3,7 +3,7 @@
 # also against an existing volume (docker-entrypoint-initdb.d only runs on an empty one).
 set -eu
 
-for db in auth venue automation; do
+for db in auth venue notification automation; do
   if ! psql -tAc "SELECT 1 FROM pg_database WHERE datname = '$db'" | grep -q 1; then
     psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE $db"
   fi

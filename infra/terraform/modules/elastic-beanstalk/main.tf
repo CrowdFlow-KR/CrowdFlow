@@ -141,3 +141,13 @@ resource "aws_elastic_beanstalk_environment" "this" {
 
   tags = { Service = var.name }
 }
+
+# The instance of the environment, for callers inside the VPC: tasks in private subnets have no route
+# to its public address. Read after the environment exists; a rebuild changes it, and the next apply
+# picks the new address up.
+data "aws_instances" "this" {
+  instance_tags        = { "elasticbeanstalk:environment-name" = aws_elastic_beanstalk_environment.this.name }
+  instance_state_names = ["running"]
+
+  depends_on = [aws_elastic_beanstalk_environment.this]
+}

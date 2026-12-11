@@ -28,7 +28,7 @@ service fails in between. With the outbox, a change is never saved without its e
 sending it and before marking it. Every consumer must ignore an `eventId` it already processed.
 Events reach Kafka with a small delay (the relay polls every 2 s).
 
-## ADR-3. No SAGA for now
+## ADR-3. No SAGA for now (superseded by ADR-15)
 
 **Decision.** No SAGA orchestration or choreography is implemented.
 
@@ -185,3 +185,35 @@ broker is down the event is lost and only logged.
 Publishing after commit means a rolled-back registration is never announced. The onboarding email is not
 critical and the user exists either way, so at-most-once delivery is acceptable here; venue's events, which
 feed the audit log, keep the transactional outbox (ADR-2).
+
+## ADR-14. Timeouts, retry and circuit breaker on synchronous calls
+
+**Decision.** Every synchronous call from one of our services to another system goes through
+Resilience4j: a connect and read timeout, a retry with a fixed wait, and a circuit breaker. Two calls
+exist: alert → venue (zone capacities) and notification → n8n (send the alert). Each has a fallback:
+alert uses the last capacities it read for the zone; notification answers `notification.failed`.
+
+**Why.** Without a timeout a slow dependency holds threads until the caller falls over too (cascading
+failure). Retry covers short blips; the breaker stops hammering a dependency that is down and fails
+fast, so the fallback answers at once. Errors that retrying cannot fix (404 from venue, an open
+breaker) are not retried.
+
+**Values.** venue: 2 s read, 3 attempts / 200 ms, breaker 50% of 10 calls, 15 s open. n8n: 3 s read,
+3 attempts / 500 ms, breaker 50% of 10 calls, 30 s open. They are in each `application.yml` and the
+breaker state is at `/actuator/circuitbreakers`.
+
+## ADR-15. Choreographed saga between alert and notification
+
+**Decision.** Raising an alert and notifying it is a choreographed saga over Kafka: alert saves the
+alert and publishes `alert.created`; notification sends it through n8n and answers
+`notification.sent` or `notification.failed`; alert records the answer. `notification.failed` is the
+compensation: the alert stays open with `notificationStatus = FAILED`, visible to the operator.
+
+**Why.** The operation now spans two services and two databases (DynamoDB and PostgreSQL), so a local
+transaction cannot cover it (the case ADR-3 left open). Choreography fits two steps without a central
+orchestrator; each service keeps its own data. Kafka gives at-least-once delivery, so notification is an
+idempotent consumer (one delivery per `alertId`) and alert ignores repeated answers.
+
+**Trade-off.** The state is eventually consistent: for a moment the alert is PENDING. The web shows it
+("Notifying…") and the Playwright and Newman tests wait for the final state.
+

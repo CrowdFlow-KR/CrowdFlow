@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@crowdflow/core": "workspace:*",
-    "react-router-dom": "6.28.0"
+    "react-router-dom": "6.30.6"
   },
   "peerDependencies": {
     "react": "^18.3.1",

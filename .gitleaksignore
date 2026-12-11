@@ -1,0 +1,8 @@
+# Reviewed false positives (Gitleaks fingerprints). Each one is a Terraform reference or a test value, not a secret.
+# The JWT signing key comes from the tls_private_key resource at apply time; it is never stored in git.
+ef7978b27ce789e798a5ae989359f052d1e0a38d:infra/terraform/environments/prod/main.tf:generic-api-key:242
+b8dd753dc04ece416aca1aefd776eb694c512661:infra/terraform/environments/qa/main.tf:generic-api-key:236
+# A fake password in a mocked Terraform plan test.
+b8dd753dc04ece416aca1aefd776eb694c512661:infra/terraform/environments/qa/tests/qa.tftest.hcl:hashicorp-tf-password:146
+# The first version of this file quoted the Terraform reference above in a comment.
+485bc25df9a5695e70c950a49580131f1f0001c2:.gitleaksignore:generic-api-key:2

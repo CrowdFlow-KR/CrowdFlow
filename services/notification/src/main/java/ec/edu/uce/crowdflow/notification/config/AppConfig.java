@@ -61,6 +61,12 @@ class AppConfig {
         return new AlertCreatedListener(service, json);
     }
 
+    /** Declared on both sides of the saga with the same partitions (see alert's AppConfig). */
+    @Bean
+    NewTopic alertCreatedTopic(@Value("${crowdflow.topics.alert-created}") String name) {
+        return TopicBuilder.name(name).partitions(3).replicas(1).build();
+    }
+
     @Bean
     NewTopic notificationSentTopic(@Value("${crowdflow.topics.notification-sent}") String name) {
         return TopicBuilder.name(name).partitions(3).replicas(1).build();

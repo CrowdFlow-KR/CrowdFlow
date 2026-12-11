@@ -1,4 +1,5 @@
-# Installable apps for QA (push to qa) and Prod (push to main), pointed at that environment's API Gateway:
+# Installable apps for QA (push to qa) and Prod (manual run after the release), pointed at that environment's
+# API Gateway:
 #   web build (zip), desktop installers (.exe on Windows, .dmg on macOS) and the Android APK.
 # Every artifact is kept in the workflow run and, when the environment has an ARTIFACTS_BUCKET variable,
 # copied to s3://<bucket>/<version>/<commit>/.
@@ -9,7 +10,7 @@ name: Apps
 
 on:
   push:
-    branches: [qa, main]
+    branches: [qa]
     paths:
       - 'apps/**'
       - 'packages/**'

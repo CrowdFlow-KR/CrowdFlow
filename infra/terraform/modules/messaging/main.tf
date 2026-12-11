@@ -134,6 +134,7 @@ resource "aws_ecs_task_definition" "kafka" {
       KAFKA_CONTROLLER_LISTENER_NAMES                = "CONTROLLER"
       KAFKA_CONTROLLER_QUORUM_VOTERS                 = "1@localhost:9093"
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR         = "1"
+      KAFKA_NUM_PARTITIONS                           = "3"
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR = "1"
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR            = "1"
       KAFKA_AUTO_CREATE_TOPICS_ENABLE                = "true" # topics come back after a restart

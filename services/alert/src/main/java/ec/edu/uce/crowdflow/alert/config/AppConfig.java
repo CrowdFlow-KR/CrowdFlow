@@ -86,9 +86,23 @@ class AppConfig {
         return new NotificationOutcomeListener(service, json);
     }
 
-    /** Created on startup if missing (local and QA). */
+    /**
+     * Created on startup if missing (local and QA). The saga topics alert reads are declared here too, with
+     * the same partitions as in notification: a listener that starts first would otherwise get a topic
+     * auto-created with 1 partition, and miss the partitions added later until its metadata refreshes.
+     */
     @Bean
     NewTopic alertCreatedTopic(@Value("${crowdflow.topics.alert-created}") String name) {
+        return TopicBuilder.name(name).partitions(3).replicas(1).build();
+    }
+
+    @Bean
+    NewTopic notificationSentTopic(@Value("${crowdflow.topics.notification-sent}") String name) {
+        return TopicBuilder.name(name).partitions(3).replicas(1).build();
+    }
+
+    @Bean
+    NewTopic notificationFailedTopic(@Value("${crowdflow.topics.notification-failed}") String name) {
         return TopicBuilder.name(name).partitions(3).replicas(1).build();
     }
 

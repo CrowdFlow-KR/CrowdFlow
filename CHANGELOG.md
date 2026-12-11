@@ -28,6 +28,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `release.yml` tags `vX.Y.Z` and publishes the GitHub release from this file; `apps.yml` builds the web,
   `.exe`, `.dmg` and APK per environment and copies them to S3; SonarQube step in CI (CF-79, CF-102).
 - auth publishes `user.created` on Kafka after a registration commits (CF-90, ADR-13).
+- alert service on DynamoDB: head counts open WARNING or CRITICAL alerts, one active alert per zone;
+  zone capacities come from venue through a circuit breaker with timeout, retry and cached fallback (CF-98, CF-82, ADR-14).
+- notification service on PostgreSQL and the choreographed alert saga over Kafka: `alert.created` →
+  n8n WF1 → `notification.sent` / `notification.failed` (compensation); n8n calls with timeout, retry and
+  circuit breaker (CF-99, CF-82, ADR-15).
+- Crowd alerts section on the venue page of the web, desktop and mobile apps (CF-98).
+- Playwright browser test of the whole alert flow, Gitleaks and Trivy security scan, k6 load test of the
+  alert path; all of them run on every pull request (CF-103, CF-104, CF-92).
+- main is filled part by part: CI skips the parts a branch does not contain yet, and Prod is deployed only
+  once the whole system is in `main` (CF-105).
+
 - n8n WF3 user onboarding (welcome message per new user) and WF4 health monitor (auth and venue every
   minute, alert on DOWN), with read APIs checked by Newman. The internal ALB has a VPC-only monitoring
   listener per service for them (CF-90).
@@ -37,6 +48,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `terraform output` inventory: VPCs, subnets, security groups, target groups, instances and task counts (CF-78).
 
 ### Changed
+- ADR-3 ("no SAGA for now") is superseded by ADR-15.
 - venue uses the shared security configuration instead of its own `SecurityConfig` (CF-88).
 - Prod differs from QA in size: 3 AZs, bigger tasks, instances and databases, bastion Elastic IP only in
   Prod (CF-78).

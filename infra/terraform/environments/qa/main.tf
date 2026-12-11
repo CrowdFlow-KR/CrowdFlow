@@ -94,6 +94,22 @@ module "alb" {
       priority      = 20
       direct_port   = true
     }
+    alert = {
+      port          = 8084
+      target_type   = "ip"
+      health_path   = "/actuator/health/readiness"
+      path_patterns = ["/api/alerts", "/api/alerts/*"]
+      priority      = 30
+      direct_port   = true
+    }
+    notification = {
+      port          = 8085
+      target_type   = "ip"
+      health_path   = "/actuator/health/readiness"
+      path_patterns = ["/api/notifications/*"]
+      priority      = 40
+      direct_port   = true
+    }
   }
 }
 
@@ -189,6 +205,47 @@ locals {
         DB_PASSWORD = "${module.venue_db.secret_arn}:password::"
       }
     }
+    alert = {
+      image                      = "${local.ecr_registry}/crowdflow/alert:${var.image_tag}"
+      container_port             = 8084
+      target_group_arn           = module.alb.target_group_arns["alert"]
+      cpu                        = var.service_cpu
+      memory                     = var.service_memory
+      autoscaling                = var.service_autoscaling
+      health_check_grace_seconds = 120
+      environment = {
+        # Alerts in DynamoDB, reached through the gateway endpoint; the task role (LabRole) signs the calls.
+        ALERTS_TABLE            = aws_dynamodb_table.alerts.name
+        AWS_REGION              = var.region
+        KAFKA_BOOTSTRAP_SERVERS = module.kafka.bootstrap_brokers
+        # Zone capacities from venue, through the internal ALB (circuit breaker in the service, ADR-14).
+        VENUE_URL            = module.alb.direct_urls["venue"]
+        AUTH_JWKS_URI        = "http://${module.alb.dns_name}/.well-known/jwks.json"
+        CORS_ALLOWED_ORIGINS = local.cors_allowed_origins
+      }
+      secrets = {}
+    }
+    notification = {
+      image                      = "${local.ecr_registry}/crowdflow/notification:${var.image_tag}"
+      container_port             = 8085
+      target_group_arn           = module.alb.target_group_arns["notification"]
+      cpu                        = var.service_cpu
+      memory                     = var.service_memory
+      autoscaling                = var.service_autoscaling
+      health_check_grace_seconds = 120
+      environment = {
+        DB_URL                  = module.notification_db.jdbc_url
+        DB_USER                 = module.notification_db.username
+        KAFKA_BOOTSTRAP_SERVERS = module.kafka.bootstrap_brokers
+        # WF1 alert-dispatch webhook on the n8n environment (saga step 2, ADR-15).
+        N8N_URL              = module.n8n.private_url
+        AUTH_JWKS_URI        = "http://${module.alb.dns_name}/.well-known/jwks.json"
+        CORS_ALLOWED_ORIGINS = local.cors_allowed_origins
+      }
+      secrets = {
+        DB_PASSWORD = "${module.notification_db.secret_arn}:password::"
+      }
+    }
   }
 }
 
@@ -274,6 +331,48 @@ module "venue_db" {
   allowed_cidrs              = { bastion = local.account.hub_cidr }
 }
 
+# --- notification: its own RDS PostgreSQL instance (channels and delivery log) --------
+module "notification_db" {
+  source = "../../modules/database"
+
+  name          = "${local.name}-notification"
+  vpc_id        = module.qa_network.vpc_id
+  subnet_ids    = module.qa_network.private_subnet_ids
+  database_name = "notification"
+
+  allowed_security_group_ids = { ecs = module.ecs.security_group_id }
+  allowed_cidrs              = { bastion = local.account.hub_cidr }
+}
+
+# --- alert: DynamoDB table (key-value access by alert id, query by venue) --------
+resource "aws_dynamodb_table" "alerts" {
+  name         = "${local.name}-alerts"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "id"
+
+  attribute {
+    name = "id"
+    type = "S"
+  }
+
+  attribute {
+    name = "venueId"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "byVenue"
+    hash_key        = "venueId"
+    projection_type = "ALL"
+  }
+
+  point_in_time_recovery {
+    enabled = false
+  }
+
+  tags = { Service = "alert" }
+}
+
 # --- Events: Kafka on ECS Fargate (MSK is not allowed in the Learner Lab) ---
 module "kafka" {
   source = "../../modules/messaging"
@@ -341,8 +440,10 @@ module "n8n" {
     AUDIT_DB_USER      = module.automation_db.username
     AUDIT_DB_PASSWORD  = module.automation_db.password
     # WF4 health monitor: the services' monitoring listeners on the internal ALB
-    AUTH_HEALTH_URL  = "${module.alb.direct_urls["auth"]}/actuator/health"
-    VENUE_HEALTH_URL = "${module.alb.direct_urls["venue"]}/actuator/health"
+    AUTH_HEALTH_URL         = "${module.alb.direct_urls["auth"]}/actuator/health"
+    VENUE_HEALTH_URL        = "${module.alb.direct_urls["venue"]}/actuator/health"
+    ALERT_HEALTH_URL        = "${module.alb.direct_urls["alert"]}/actuator/health"
+    NOTIFICATION_HEALTH_URL = "${module.alb.direct_urls["notification"]}/actuator/health"
   }
 }
 
@@ -393,5 +494,5 @@ module "ecr" {
   source = "../../modules/ecr"
 
   prefix   = "crowdflow"
-  services = ["web", "auth", "venue"]
+  services = ["web", "auth", "venue", "alert", "notification"]
 }

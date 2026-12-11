@@ -3,6 +3,7 @@
 | Script | Load | Thresholds (the run fails if one is not met) |
 |---|---|---|
 | `venue-read.js` | ramp to 50 virtual users in 15 s, hold 1 min, ramp down. Each user lists venues and the zones of a venue, then waits 1 s | errors < 1%, p(95) of reads < 500 ms, checks > 99% |
+| `alert-occupancy.js` | ramp to 30 head-count sensors in 15 s, hold 1 min, ramp down. Each reports a zone every second (1 in 10 over the alert threshold); every 5th iteration reads the active alerts | errors < 1%, p(95) of head counts < 800 ms, p(95) of alert reads < 500 ms, checks > 99% |
 | `auth-login.js` | 5 virtual users logging in for 30 s | errors < 1%, p(95) < 2 s, checks > 99% |
 | `capacity-100k.js` | `TOTAL` requests (100,000) at a fixed `RATE` (400/s), one request per iteration: 4 of 5 list venues, 1 of 5 reads zones | the SLA: p(95) < 3 s, errors < 1%, less than 1% of the requests dropped by the generator |
 
@@ -10,6 +11,9 @@ Login has its own limits because passwords are hashed with BCrypt (cost 12), whi
 250 ms of CPU per attempt on purpose, to make brute force expensive.
 
 `venue-read.js` creates its own venue with three zones in `setup()` and deletes it in `teardown()`.
+`alert-occupancy.js` does the same with four zones, and resolves its alerts in `teardown()`. A head count
+crosses three services: alert asks venue for the zone, stores the alert in DynamoDB and, when one opens,
+publishes `alert.created` for the notification saga.
 
 ## Capacity test against QA and Prod (100,000 requests)
 
