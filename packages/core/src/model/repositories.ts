@@ -1,5 +1,6 @@
 import type { HttpClient } from './http';
 import type {
+  Alert,
   Connection,
   Exit,
   NewConnection,
@@ -7,6 +8,7 @@ import type {
   NewUser,
   NewVenue,
   NewZone,
+  OccupancyReport,
   RouteCheck,
   User,
   UserChanges,
@@ -77,5 +79,28 @@ export class VenueRepository {
 
   routeCheck(venueId: string): Promise<RouteCheck> {
     return this.http.request(`/api/venues/${venueId}/route-check`);
+  }
+}
+
+/** Crowd alerts (RF-12, RF-13): head counts open or raise an alert; operators acknowledge and resolve it. */
+export class AlertRepository {
+  constructor(private readonly http: HttpClient) {}
+
+  /** Active alerts of a venue, newest first. */
+  active(venueId: string): Promise<Alert[]> {
+    return this.http.request(`/api/alerts?venueId=${encodeURIComponent(venueId)}`);
+  }
+
+  /** The alert the head count opened or raised, or undefined when the zone is under its threshold. */
+  reportOccupancy(report: OccupancyReport): Promise<Alert | undefined> {
+    return this.http.request('/api/alerts/occupancy', { method: 'POST', body: report });
+  }
+
+  acknowledge(id: string): Promise<Alert> {
+    return this.http.request(`/api/alerts/${id}/acknowledge`, { method: 'POST' });
+  }
+
+  resolve(id: string): Promise<Alert> {
+    return this.http.request(`/api/alerts/${id}/resolve`, { method: 'POST' });
   }
 }

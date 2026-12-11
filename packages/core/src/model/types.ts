@@ -107,3 +107,32 @@ export interface RouteCheck {
   valid: boolean;
   zonesWithoutExit: string[];
 }
+
+// Shapes returned by the alert service (services/alert/README.md).
+
+export type Severity = 'WARNING' | 'CRITICAL';
+export type AlertStatus = 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
+export type NotificationStatus = 'PENDING' | 'SENT' | 'FAILED';
+
+export interface Alert {
+  id: string;
+  venueId: string;
+  zoneId: string;
+  zoneName: string;
+  severity: Severity;
+  occupancy: number;
+  capacity: number;
+  message: string;
+  status: AlertStatus;
+  notificationStatus: NotificationStatus;
+  openedAt: string;
+  acknowledgedBy: string | null;
+  acknowledgedAt: string | null;
+  resolvedAt: string | null;
+}
+
+export interface OccupancyReport {
+  venueId: string;
+  zoneId: string;
+  occupancy: number;
+}

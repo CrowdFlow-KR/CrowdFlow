@@ -9,4 +9,5 @@ export * from './viewmodel/LoginViewModel';
 export * from './viewmodel/VenueListViewModel';
 export * from './viewmodel/VenueDetailViewModel';
 export * from './viewmodel/UserAdminViewModel';
+export * from './viewmodel/AlertsViewModel';
 export * from './services';
