@@ -52,7 +52,7 @@ class AppConfig {
         return builder.build();
     }
 
-    /** 1 s to connect and 2 s to answer: the timeout part of the venue call (ADR-12). */
+    /** 1 s to connect and 2 s to answer: the timeout part of the venue call (ADR-14). */
     @Bean
     RestClient venueRestClient(@Value("${crowdflow.venue.base-url}") String baseUrl,
             @Value("${crowdflow.venue.timeout}") Duration timeout) {

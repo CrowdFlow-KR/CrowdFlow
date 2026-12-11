@@ -32,7 +32,7 @@ crowdflow:
     create-tables: ${DYNAMODB_CREATE_TABLES:false}
     alerts-table: ${ALERTS_TABLE:crowdflow-alerts}
 
-# ADR-12: venue lookups. 3 attempts 200 ms apart; the breaker opens when half of the last 10 calls
+# ADR-14: venue lookups. 3 attempts 200 ms apart; the breaker opens when half of the last 10 calls
 # fail and lets trial calls through after 15 s. Its state is at /actuator/circuitbreakers (it is
 # kept out of /actuator/health so an open breaker never makes ECS replace a healthy task).
 resilience4j:
