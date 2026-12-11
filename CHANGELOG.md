@@ -31,6 +31,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - n8n WF3 user onboarding (welcome message per new user) and WF4 health monitor (auth and venue every
   minute, alert on DOWN), with read APIs checked by Newman. The internal ALB has a VPC-only monitoring
   listener per service for them (CF-90).
+- Capacity test `tests/load/capacity-100k.js` and the manual `load.yml` workflow: 100,000 requests through the
+  API Gateway of QA or Prod, SLA thresholds, summary kept as an artifact. API Gateway limits per environment
+  (QA 50 req/s, Prod 1,000 req/s) (CF-92).
 - `terraform output` inventory: VPCs, subnets, security groups, target groups, instances and task counts (CF-78).
 
 ### Changed
