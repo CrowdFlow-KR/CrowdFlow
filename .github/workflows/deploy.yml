@@ -1,7 +1,8 @@
 # Continuous deployment.
 #   push to qa   -> QA, automatically.
 #   push to main -> Prod, after the reviewer approves the "production" environment; then release.yml tags
-#                   vX.Y.Z and publishes the GitHub release.
+#                   vX.Y.Z and publishes the GitHub release. main receives the system in parts (one pull
+#                   request each): until every service and the web app are there, nothing is deployed.
 #   manual run   -> QA or Prod, rebuilding every image.
 #
 # Only the images whose code changed are built. The others get the new tag pointing at the image that is
@@ -51,8 +52,20 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
       version: ${{ steps.meta.outputs.version }}
       build: ${{ steps.matrix.outputs.build }}
+      complete: ${{ steps.complete.outputs.complete }}
     steps:
       - uses: actions/checkout@v4
+
+      # main is built up part by part: deploy only once the whole system is in the branch.
+      - name: Is the system complete?
+        id: complete
+        run: |
+          complete=true
+          for path in $(jq -r '.[]' <<< "$SERVICES"); do
+            [ "$path" = web ] && path=apps/web || path="services/$path"
+            [ -f "$path/Dockerfile" ] || { complete=false; echo "Missing $path: nothing to deploy yet." >> "$GITHUB_STEP_SUMMARY"; }
+          done
+          echo "complete=$complete" >> "$GITHUB_OUTPUT"
 
       - name: Environment, version and image tag
         id: meta
@@ -112,7 +125,7 @@ jobs:
   approval:
     name: Approve the Prod deployment
     needs: prepare
-    if: needs.prepare.outputs.environment == 'prod'
+    if: needs.prepare.outputs.environment == 'prod' && needs.prepare.outputs.complete == 'true'
     runs-on: ubuntu-24.04
     environment: production
     steps:
@@ -122,7 +135,8 @@ jobs:
     name: ${{ matrix.service }} image
     needs: [prepare, approval]
     if: >-
-      always() && needs.prepare.result == 'success' && needs.prepare.outputs.build != '[]' &&
+      always() && needs.prepare.result == 'success' && needs.prepare.outputs.complete == 'true' &&
+      needs.prepare.outputs.build != '[]' &&
       (needs.approval.result == 'success' || needs.approval.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -180,7 +194,7 @@ jobs:
     name: Deploy ${{ needs.prepare.outputs.environment }}
     needs: [prepare, approval, images]
     if: >-
-      always() && needs.prepare.result == 'success' &&
+      always() && needs.prepare.result == 'success' && needs.prepare.outputs.complete == 'true' &&
       (needs.approval.result == 'success' || needs.approval.result == 'skipped') &&
       (needs.images.result == 'success' || needs.images.result == 'skipped')
     runs-on: ubuntu-24.04
