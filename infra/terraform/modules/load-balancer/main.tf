@@ -1,18 +1,20 @@
 resource "aws_security_group" "this" {
   name        = "${var.name}-alb-sg"
-  description = "Public HTTP to the ALB"
+  description = var.internal ? "HTTP to the internal ALB from inside the VPC" : "Public HTTP to the ALB"
   vpc_id      = var.vpc_id
 
   tags = { Name = "${var.name}-alb-sg" }
 }
 
+# Internal: only the API Gateway VPC link and the workloads of the VPC reach it, so the gateway
+# is the single entry point. Public: API Gateway calls it over its public DNS.
 resource "aws_vpc_security_group_ingress_rule" "http" {
   security_group_id = aws_security_group.this.id
-  description       = "HTTP from the internet (API Gateway calls the ALB over its public DNS)"
+  description       = var.internal ? "HTTP from the VPC (API Gateway VPC link and services)" : "HTTP from the internet (API Gateway calls the ALB over its public DNS)"
   ip_protocol       = "tcp"
   from_port         = 80
   to_port           = 80
-  cidr_ipv4         = "0.0.0.0/0"
+  cidr_ipv4         = var.internal ? var.vpc_cidr : "0.0.0.0/0"
 }
 
 resource "aws_vpc_security_group_egress_rule" "vpc" {
@@ -25,9 +27,9 @@ resource "aws_vpc_security_group_egress_rule" "vpc" {
 resource "aws_lb" "this" {
   name               = "${var.name}-alb"
   load_balancer_type = "application"
-  internal           = false
+  internal           = var.internal
   security_groups    = [aws_security_group.this.id]
-  subnets            = var.public_subnet_ids
+  subnets            = var.subnet_ids
 
   tags = { Name = "${var.name}-alb" }
 }
@@ -82,5 +84,38 @@ resource "aws_lb_listener_rule" "path" {
     path_pattern {
       values = each.value.path_patterns
     }
+  }
+}
+
+# ---------------------------------------------------------------------------
+# Monitoring listeners: one per service that sets direct_port, on the service's own port, open only to
+# the VPC. They forward every path (actuator included) to that service, so n8n (WF4 health monitor) and
+# Prometheus reach /actuator/* without exposing it through API Gateway, which only uses port 80.
+# ---------------------------------------------------------------------------
+locals {
+  direct = { for key, target in var.targets : key => target if target.direct_port }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "direct" {
+  for_each = local.direct
+
+  security_group_id = aws_security_group.this.id
+  description       = "${each.key} monitoring listener, from the VPC only"
+  ip_protocol       = "tcp"
+  from_port         = each.value.port
+  to_port           = each.value.port
+  cidr_ipv4         = var.vpc_cidr
+}
+
+resource "aws_lb_listener" "direct" {
+  for_each = local.direct
+
+  load_balancer_arn = aws_lb.this.arn
+  port              = each.value.port
+  protocol          = "HTTP"
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.this[each.key].arn
   }
 }

@@ -1,0 +1,77 @@
+# Remote state of Terraform for one Learner Lab account (CF-72): an S3 bucket for the state files
+# and a DynamoDB table for the locks. Created with CloudFormation, not Terraform, because:
+#   - the state backend must exist before Terraform can store anything (chicken and egg);
+#   - the lab denies s3:GetBucketObjectLockConfiguration, which the Terraform aws_s3_bucket always reads.
+# Deploy it with ./bootstrap/bootstrap.sh <account>; it is idempotent.
+AWSTemplateFormatVersion: '2010-09-09'
+Description: CrowdFlow Terraform state backend (S3 bucket + DynamoDB lock table)
+
+Resources:
+  StateBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain # the state outlives the stack: never lose it by accident
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub crowdflow-tfstate-${AWS::AccountId}
+      VersioningConfiguration:
+        Status: Enabled # every apply keeps the previous state version
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-old-state-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+      Tags:
+        - Key: Project
+          Value: CrowdFlow
+        - Key: ManagedBy
+          Value: cloudformation
+
+  StateBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref StateBucket
+      PolicyDocument:
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt StateBucket.Arn
+              - !Sub '${StateBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  LockTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: crowdflow-tfstate-lock
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: LockID
+          AttributeType: S
+      KeySchema:
+        - AttributeName: LockID
+          KeyType: HASH
+      Tags:
+        - Key: Project
+          Value: CrowdFlow
+
+Outputs:
+  BucketName:
+    Value: !Ref StateBucket
+  LockTableName:
+    Value: !Ref LockTable

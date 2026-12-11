@@ -1,9 +1,12 @@
 package ec.edu.uce.crowdflow.venue.adapter.in.web;
 
+import ec.edu.uce.crowdflow.venue.adapter.in.web.VenueDtos.ConnectionResponse;
+import ec.edu.uce.crowdflow.venue.adapter.in.web.VenueDtos.CreateConnectionRequest;
 import ec.edu.uce.crowdflow.venue.adapter.in.web.VenueDtos.CreateExitRequest;
 import ec.edu.uce.crowdflow.venue.adapter.in.web.VenueDtos.CreateVenueRequest;
 import ec.edu.uce.crowdflow.venue.adapter.in.web.VenueDtos.CreateZoneRequest;
 import ec.edu.uce.crowdflow.venue.adapter.in.web.VenueDtos.ExitResponse;
+import ec.edu.uce.crowdflow.venue.adapter.in.web.VenueDtos.RouteCheckResponse;
 import ec.edu.uce.crowdflow.venue.adapter.in.web.VenueDtos.VenueResponse;
 import ec.edu.uce.crowdflow.venue.adapter.in.web.VenueDtos.ZoneResponse;
 import ec.edu.uce.crowdflow.venue.application.port.in.ManageVenuesUseCase;
@@ -23,10 +26,15 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Reads are open to every authenticated role; writes are ADMIN only. */
+/**
+ * Reads are open to every authenticated role. Configuring a venue (RF-06 to RF-10) is for
+ * SUPER_ADMIN and VENUE_ADMIN.
+ */
 @RestController
 @RequestMapping("/api/venues")
 class VenueController {
+
+    private static final String CAN_CONFIGURE = "hasAnyRole('SUPER_ADMIN', 'VENUE_ADMIN')";
 
     private final ManageVenuesUseCase manage;
     private final QueryVenuesUseCase query;
@@ -42,10 +50,10 @@ class VenueController {
         return query.listVenues().stream().map(VenueResponse::from).toList();
     }
 
-    @Operation(summary = "Create a venue (ADMIN)")
+    @Operation(summary = "Create a venue (SUPER_ADMIN, VENUE_ADMIN)")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize(CAN_CONFIGURE)
     VenueResponse create(@Valid @RequestBody CreateVenueRequest request) {
         return VenueResponse.from(manage.createVenue(request.name(), request.address(), request.capacity()));
     }
@@ -56,10 +64,10 @@ class VenueController {
         return VenueResponse.from(query.getVenue(venueId));
     }
 
-    @Operation(summary = "Delete a venue with its zones and exits (ADMIN)")
+    @Operation(summary = "Delete a venue with its zones, exits and connections (SUPER_ADMIN, VENUE_ADMIN)")
     @DeleteMapping("/{venueId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize(CAN_CONFIGURE)
     void delete(@PathVariable UUID venueId) {
         manage.deleteVenue(venueId);
     }
@@ -76,13 +84,13 @@ class VenueController {
         return ZoneResponse.from(query.getZone(venueId, zoneId));
     }
 
-    @Operation(summary = "Add a zone (ADMIN)")
+    @Operation(summary = "Add a zone with its area and capacity (SUPER_ADMIN, VENUE_ADMIN)")
     @PostMapping("/{venueId}/zones")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize(CAN_CONFIGURE)
     ZoneResponse addZone(@PathVariable UUID venueId, @Valid @RequestBody CreateZoneRequest request) {
-        return ZoneResponse.from(
-                manage.addZone(venueId, request.name(), request.capacity(), request.alertThresholdPercent()));
+        return ZoneResponse.from(manage.addZone(venueId, request.name(), request.capacity(),
+                request.areaSquareMeters(), request.alertThresholdPercent()));
     }
 
     @Operation(summary = "List the exits of a venue")
@@ -91,11 +99,33 @@ class VenueController {
         return query.listExits(venueId).stream().map(ExitResponse::from).toList();
     }
 
-    @Operation(summary = "Add an exit to a zone (ADMIN)")
+    @Operation(summary = "Add an exit to a zone, with its capacity in people per minute (SUPER_ADMIN, VENUE_ADMIN)")
     @PostMapping("/{venueId}/exits")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize(CAN_CONFIGURE)
     ExitResponse addExit(@PathVariable UUID venueId, @Valid @RequestBody CreateExitRequest request) {
-        return ExitResponse.from(manage.addExit(venueId, request.zoneId(), request.name(), request.widthCm()));
+        return ExitResponse.from(manage.addExit(venueId, request.zoneId(), request.name(),
+                request.capacityPerMinute()));
+    }
+
+    @Operation(summary = "List the connections between zones")
+    @GetMapping("/{venueId}/connections")
+    List<ConnectionResponse> connections(@PathVariable UUID venueId) {
+        return query.listConnections(venueId).stream().map(ConnectionResponse::from).toList();
+    }
+
+    @Operation(summary = "Connect two zones; walkable both ways (SUPER_ADMIN, VENUE_ADMIN)")
+    @PostMapping("/{venueId}/connections")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize(CAN_CONFIGURE)
+    ConnectionResponse connect(@PathVariable UUID venueId, @Valid @RequestBody CreateConnectionRequest request) {
+        return ConnectionResponse.from(manage.connectZones(venueId, request.fromZoneId(), request.toZoneId(),
+                request.distanceMeters(), request.widthMeters()));
+    }
+
+    @Operation(summary = "Check that every zone has a path to an exit (RF-10)")
+    @GetMapping("/{venueId}/route-check")
+    RouteCheckResponse routeCheck(@PathVariable UUID venueId) {
+        return RouteCheckResponse.from(query.checkRoutes(venueId));
     }
 }

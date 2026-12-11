@@ -1,7 +1,8 @@
 # Local development environment. Usage (from the repository root):
-#   cp .env.example .env        # then set ADMIN_PASSWORD
-#   docker compose up -d --build
-#   Swagger: auth http://localhost:8081/swagger-ui.html, venue http://localhost:8082/swagger-ui.html
+#   cp .env.example .env        # then set ADMIN_PASSWORD and N8N_ENCRYPTION_KEY
+#   docker compose up -d --build --wait
+#   Swagger: auth :8081, venue :8082, alert :8084, notification :8085 (/swagger-ui.html on each)
+#   n8n:     http://localhost:5678 (audit log: http://localhost:5678/webhook/venue-audit)
 services:
   postgres:
     image: postgres:16.4-alpine
@@ -12,12 +13,25 @@ services:
       - "5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./deploy/local/postgres:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U crowdflow"]
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # One-shot: creates the databases (auth, venue, automation) if they are missing.
+  postgres-init:
+    image: postgres:16.4-alpine
+    environment:
+      PGHOST: postgres
+      PGUSER: crowdflow
+      PGPASSWORD: ${POSTGRES_PASSWORD:-crowdflow}
+    volumes:
+      - ./deploy/local/postgres:/init:ro
+    entrypoint: ["sh", "/init/init.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   kafka:
     image: apache/kafka:3.8.0
@@ -31,6 +45,7 @@ services:
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_NUM_PARTITIONS: 3 # same as the topics the services declare
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
     ports:
@@ -42,21 +57,30 @@ services:
       retries: 10
 
   auth:
-    build: ./services/auth
+    build:
+      context: ./services
+      dockerfile: auth/Dockerfile
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/auth
       DB_USER: crowdflow
       DB_PASSWORD: ${POSTGRES_PASSWORD:-crowdflow}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@crowdflow.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      # user.created for the n8n onboarding workflow (WF3)
+      EVENTS_ENABLED: "true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     ports:
       - "8081:8081"
     depends_on:
-      postgres:
+      postgres-init:
+        condition: service_completed_successfully
+      kafka:
         condition: service_healthy
 
   venue:
-    build: ./services/venue
+    build:
+      context: ./services
+      dockerfile: venue/Dockerfile
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/venue
       DB_USER: crowdflow
@@ -66,10 +90,102 @@ services:
     ports:
       - "8082:8082"
     depends_on:
-      postgres:
+      postgres-init:
+        condition: service_completed_successfully
+      kafka:
         condition: service_healthy
+
+  # DynamoDB Local for the alert service (DynamoDB in AWS).
+  dynamodb:
+    image: amazon/dynamodb-local:2.5.3
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+    ports:
+      - "8000:8000"
+
+  alert:
+    build:
+      context: ./services
+      dockerfile: alert/Dockerfile
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AUTH_JWKS_URI: http://auth:8081/.well-known/jwks.json
+      VENUE_URL: http://venue:8082
+      DYNAMODB_ENDPOINT: http://dynamodb:8000
+      DYNAMODB_CREATE_TABLES: "true"
+    ports:
+      - "8084:8084"
+    depends_on:
+      dynamodb:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+
+  notification:
+    build:
+      context: ./services
+      dockerfile: notification/Dockerfile
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/notification
+      DB_USER: crowdflow
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-crowdflow}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AUTH_JWKS_URI: http://auth:8081/.well-known/jwks.json
+      N8N_URL: http://n8n:5678
+    ports:
+      - "8085:8085"
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+
+  # One-shot: imports and publishes the workflows of automation/n8n before n8n starts.
+  n8n-import:
+    image: n8nio/n8n:2.48.4
+    environment: &n8n-env
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?set N8N_ENCRYPTION_KEY in .env}
+      GENERIC_TIMEZONE: America/Guayaquil
+      TZ: America/Guayaquil
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false" # plain HTTP on localhost
+      KAFKA_BROKERS: kafka:9092
+      AUDIT_DB_HOST: postgres
+      AUDIT_DB_PORT: 5432
+      AUDIT_DB_NAME: automation
+      AUDIT_DB_USER: crowdflow
+      AUDIT_DB_PASSWORD: ${POSTGRES_PASSWORD:-crowdflow}
+      AUTH_HEALTH_URL: http://auth:8081/actuator/health
+      VENUE_HEALTH_URL: http://venue:8082/actuator/health
+      ALERT_HEALTH_URL: http://alert:8084/actuator/health
+      NOTIFICATION_HEALTH_URL: http://notification:8085/actuator/health
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./automation/n8n/workflows:/workflows:ro
+      - ./automation/n8n/import.sh:/import.sh:ro
+    entrypoint: ["sh", "/import.sh"]
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+
+  n8n:
+    image: n8nio/n8n:2.48.4
+    environment: *n8n-env
+    ports:
+      - "5678:5678"
+    volumes:
+      - n8n-data:/home/node/.n8n
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5678/healthz/readiness || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      n8n-import:
+        condition: service_completed_successfully
       kafka:
         condition: service_healthy
 
 volumes:
   postgres-data:
+  n8n-data:

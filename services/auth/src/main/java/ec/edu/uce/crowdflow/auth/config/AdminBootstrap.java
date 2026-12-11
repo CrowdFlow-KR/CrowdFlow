@@ -13,7 +13,7 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-/** Creates the first ADMIN from environment variables when the user table is empty. */
+/** Creates the first SUPER_ADMIN from environment variables when the user table is empty. */
 @Component
 class AdminBootstrap implements ApplicationRunner {
 
@@ -42,7 +42,7 @@ class AdminBootstrap implements ApplicationRunner {
             log.warn("No users yet and no bootstrap admin configured (ADMIN_EMAIL / ADMIN_PASSWORD)");
             return;
         }
-        registerUser.register(new RegisterUserCommand(email, password, "CrowdFlow Admin", Set.of(Role.ADMIN)));
+        registerUser.register(new RegisterUserCommand(email, password, "CrowdFlow Admin", Set.of(Role.SUPER_ADMIN)));
         log.info("Bootstrap admin {} created", email);
     }
 }

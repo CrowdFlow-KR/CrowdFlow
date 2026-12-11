@@ -1,9 +1,11 @@
 package ec.edu.uce.crowdflow.venue.adapter.out.persistence;
 
+import ec.edu.uce.crowdflow.venue.adapter.out.persistence.VenueEntities.ConnectionEntity;
 import ec.edu.uce.crowdflow.venue.adapter.out.persistence.VenueEntities.ExitEntity;
 import ec.edu.uce.crowdflow.venue.adapter.out.persistence.VenueEntities.VenueEntity;
 import ec.edu.uce.crowdflow.venue.adapter.out.persistence.VenueEntities.ZoneEntity;
 import ec.edu.uce.crowdflow.venue.application.port.out.VenueStore;
+import ec.edu.uce.crowdflow.venue.domain.model.Connection;
 import ec.edu.uce.crowdflow.venue.domain.model.Exit;
 import ec.edu.uce.crowdflow.venue.domain.model.Venue;
 import ec.edu.uce.crowdflow.venue.domain.model.Zone;
@@ -18,12 +20,14 @@ class VenueStoreAdapter implements VenueStore {
     private final VenueJpaRepositories.Venues venues;
     private final VenueJpaRepositories.Zones zones;
     private final VenueJpaRepositories.Exits exits;
+    private final VenueJpaRepositories.Connections connections;
 
     VenueStoreAdapter(VenueJpaRepositories.Venues venues, VenueJpaRepositories.Zones zones,
-            VenueJpaRepositories.Exits exits) {
+            VenueJpaRepositories.Exits exits, VenueJpaRepositories.Connections connections) {
         this.venues = venues;
         this.zones = zones;
         this.exits = exits;
+        this.connections = connections;
     }
 
     @Override
@@ -43,6 +47,8 @@ class VenueStoreAdapter implements VenueStore {
 
     @Override
     public void deleteVenue(UUID venueId) {
+        // Children first: connections and exits point to zones, zones point to the venue.
+        connections.deleteByVenueId(venueId);
         exits.deleteByVenueId(venueId);
         zones.deleteByVenueId(venueId);
         venues.deleteById(venueId);
@@ -50,9 +56,8 @@ class VenueStoreAdapter implements VenueStore {
 
     @Override
     public Zone save(Zone z) {
-        ZoneEntity saved = zones.save(new ZoneEntity(z.id(), z.venueId(), z.name(), z.capacity(),
-                z.alertThresholdPercent()));
-        return toDomain(saved);
+        return toDomain(zones.save(new ZoneEntity(z.id(), z.venueId(), z.name(), z.capacity(), z.areaSquareMeters(),
+                z.alertThresholdPercent())));
     }
 
     @Override
@@ -62,7 +67,7 @@ class VenueStoreAdapter implements VenueStore {
 
     @Override
     public Exit save(Exit e) {
-        return toDomain(exits.save(new ExitEntity(e.id(), e.venueId(), e.zoneId(), e.name(), e.widthCm())));
+        return toDomain(exits.save(new ExitEntity(e.id(), e.venueId(), e.zoneId(), e.name(), e.capacityPerMinute())));
     }
 
     @Override
@@ -70,15 +75,30 @@ class VenueStoreAdapter implements VenueStore {
         return exits.findByVenueIdOrderByNameAsc(venueId).stream().map(VenueStoreAdapter::toDomain).toList();
     }
 
+    @Override
+    public Connection save(Connection c) {
+        return toDomain(connections.save(new ConnectionEntity(c.id(), c.venueId(), c.fromZoneId(), c.toZoneId(),
+                c.distanceMeters(), c.widthMeters())));
+    }
+
+    @Override
+    public List<Connection> findConnections(UUID venueId) {
+        return connections.findByVenueId(venueId).stream().map(VenueStoreAdapter::toDomain).toList();
+    }
+
     private static Venue toDomain(VenueEntity e) {
         return new Venue(e.id, e.name, e.address, e.capacity, e.createdAt);
     }
 
     private static Zone toDomain(ZoneEntity e) {
-        return new Zone(e.id, e.venueId, e.name, e.capacity, e.alertThresholdPercent);
+        return new Zone(e.id, e.venueId, e.name, e.capacity, e.areaSquareMeters, e.alertThresholdPercent);
     }
 
     private static Exit toDomain(ExitEntity e) {
-        return new Exit(e.id, e.venueId, e.zoneId, e.name, e.widthCm);
+        return new Exit(e.id, e.venueId, e.zoneId, e.name, e.capacityPerMinute);
+    }
+
+    private static Connection toDomain(ConnectionEntity e) {
+        return new Connection(e.id, e.venueId, e.fromZoneId, e.toZoneId, e.distanceMeters, e.widthMeters);
     }
 }

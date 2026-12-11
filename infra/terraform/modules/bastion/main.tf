@@ -56,3 +56,21 @@ resource "aws_instance" "this" {
 
   tags = { Name = "${var.name}-bastion" }
 }
+
+# Fixed public address: admins and the on-premise backup server (requirement 19) whitelist
+# this IP in their firewalls, so it must survive instance stops and replacements.
+# Prod only: QA keeps the instance's own public IP, which changes when it is replaced.
+resource "aws_eip" "this" {
+  count = var.elastic_ip ? 1 : 0
+
+  domain   = "vpc"
+  instance = aws_instance.this.id
+
+  tags = { Name = "${var.name}-bastion" }
+}
+
+# State written before the Elastic IP became optional.
+moved {
+  from = aws_eip.this
+  to   = aws_eip.this[0]
+}
