@@ -32,6 +32,7 @@
         <module>auth</module>
         <module>venue</module>
         <module>alert</module>
+        <module>notification</module>
     </modules>
 
     <properties>
