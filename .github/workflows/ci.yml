@@ -233,7 +233,7 @@ jobs:
           retention-days: 14
 
   # Secrets in the whole git history (Gitleaks) and known vulnerabilities and leaked keys in the
-  # files (Trivy). Runs on every PR, whatever changed. Reviewed false positives: .gitleaksignore, .trivyignore.
+  # files (Trivy). Runs on every PR, whatever changed. Reviewed false positives: .gitleaks.toml, .trivyignore.
   security:
     name: Security Scan (Gitleaks & Trivy)
     runs-on: ubuntu-24.04
