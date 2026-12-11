@@ -190,6 +190,7 @@ describe('venue layout forms', () => {
 
     expect(await screen.findByRole('cell', { name: 'Hall' })).toBeInTheDocument();
     expect(screen.getByText('100')).toBeInTheDocument(); // left for new zones
+    await waitFor(() => expect(within(form).getByLabelText('Zone name')).toHaveValue('')); // ready for the next one
   });
 
   it('keeps what the user types while the route check of the last zone is still loading', async () => {
@@ -220,9 +221,10 @@ describe('venue layout forms', () => {
     await user.type(zoneName, 'Gate');
     release();
 
-    // The fields the user left alone are cleared once the add finishes; the one they retyped is kept.
-    await waitFor(() => expect(within(form).getByLabelText('Capacity')).toHaveValue(''));
+    // Once the add finishes the form is left as the user has it: nothing they typed is wiped.
+    await waitFor(() => expect(within(form).getByRole('button', { name: 'Add zone' })).toBeEnabled());
     expect(zoneName).toHaveValue('Gate');
+    expect(within(form).getByLabelText('Capacity')).toHaveValue('300');
   });
 });
 
