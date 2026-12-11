@@ -63,6 +63,10 @@ interface SectionProps {
   canConfigure: boolean;
 }
 
+// Clears a field after a successful add, unless the user already typed the next value in it: the add
+// waits for the route check, so on a slow network the user may have moved on to the next item.
+const clearIfUnchanged = (sent: string) => (current: string) => (current === sent ? '' : current);
+
 function ZonesSection({ vm, state, canConfigure }: SectionProps) {
   const [name, setName] = useState('');
   const [capacity, setCapacity] = useState('');
@@ -78,9 +82,9 @@ function ZonesSection({ vm, state, canConfigure }: SectionProps) {
       alertThresholdPercent: toNumber(threshold),
     });
     if (ok) {
-      setName('');
-      setCapacity('');
-      setArea('');
+      setName(clearIfUnchanged(name));
+      setCapacity(clearIfUnchanged(capacity));
+      setArea(clearIfUnchanged(area));
     }
   };
 
@@ -156,8 +160,8 @@ function ExitsSection({ vm, state, canConfigure }: SectionProps) {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (await vm.addExit({ zoneId, name, capacityPerMinute: toNumber(perMinute) })) {
-      setName('');
-      setPerMinute('');
+      setName(clearIfUnchanged(name));
+      setPerMinute(clearIfUnchanged(perMinute));
     }
   };
 
@@ -212,8 +216,8 @@ function ConnectionsSection({ vm, state, canConfigure }: SectionProps) {
       widthMeters: toNumber(width),
     });
     if (ok) {
-      setDistance('');
-      setWidth('');
+      setDistance(clearIfUnchanged(distance));
+      setWidth(clearIfUnchanged(width));
     }
   };
 
