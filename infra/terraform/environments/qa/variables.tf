@@ -54,3 +54,55 @@ variable "web_image_tag" {
   type        = string
   default     = "latest-build"
 }
+
+# --- QA sizing: smaller and cheaper than Prod on purpose (see docs/COSTS.md) ---
+variable "private_entry" {
+  description = "Internal ALB behind an API Gateway VPC link (single entry point). false = public ALB, only as a fallback"
+  type        = bool
+  default     = true
+}
+
+variable "az_count" {
+  description = "Availability zones of the workload VPC (the ALB and RDS need 2)"
+  type        = number
+  default     = 2
+}
+
+variable "endpoint_az_count" {
+  description = "AZs that get VPC endpoint interfaces. QA: 1 (each endpoint is billed per AZ and hour)"
+  type        = number
+  default     = 1
+}
+
+variable "service_cpu" {
+  description = "Fargate CPU units per task"
+  type        = number
+  default     = 512
+}
+
+variable "service_memory" {
+  description = "Fargate memory per task (MiB)"
+  type        = number
+  default     = 1024
+}
+
+variable "service_autoscaling" {
+  description = "Task range per microservice. QA: 1-2, so the load test shows where it saturates"
+  type = object({
+    min        = number
+    max        = number
+    cpu_target = optional(number, 60)
+  })
+  default = { min = 1, max = 2, cpu_target = 70 }
+}
+
+variable "bastion_instance_type" {
+  type    = string
+  default = "t3.micro"
+}
+
+variable "bastion_elastic_ip" {
+  description = "QA: no Elastic IP, the bastion keeps the instance's public IP"
+  type        = bool
+  default     = false
+}

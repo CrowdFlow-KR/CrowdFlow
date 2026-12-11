@@ -10,8 +10,9 @@ variable "aws_account_id" {
 }
 
 variable "instance_type" {
-  type    = string
-  default = "t3.micro"
+  description = "EC2 of the web server. Prod: t3.medium (QA: t3.micro)"
+  type        = string
+  default     = "t3.medium"
 }
 
 variable "key_name" {
@@ -60,6 +61,11 @@ variable "service_desired_count" {
   description = "Tasks per microservice. Two tasks spread over two AZs keep the API up if one fails"
   type        = number
   default     = 2
+
+  validation {
+    condition     = var.service_desired_count >= 2
+    error_message = "Prod runs at least two tasks per service."
+  }
 }
 
 variable "service_spot" {
@@ -82,6 +88,70 @@ variable "db_backup_retention_days" {
 
 variable "deletion_protection" {
   description = "Protects the databases (final snapshot) and keeps deleted secrets for 7 days. Set false only to tear down a lab"
+  type        = bool
+  default     = true
+}
+
+# --- Prod sizing: bigger than QA on purpose (see docs/COSTS.md) ---
+variable "private_entry" {
+  description = "Internal ALB behind an API Gateway VPC link (single entry point). false = public ALB, only as a fallback"
+  type        = bool
+  default     = true
+}
+
+variable "az_count" {
+  description = "Availability zones of the workload VPC. Prod: 3"
+  type        = number
+  default     = 3
+}
+
+variable "endpoint_az_count" {
+  description = "AZs that get VPC endpoint interfaces. Prod: every AZ, so losing one AZ does not stop image pulls"
+  type        = number
+  default     = 3
+}
+
+variable "service_cpu" {
+  description = "Fargate CPU units per task (QA: 512)"
+  type        = number
+  default     = 1024
+}
+
+variable "service_memory" {
+  description = "Fargate memory per task in MiB (QA: 1024)"
+  type        = number
+  default     = 2048
+}
+
+variable "service_autoscaling" {
+  description = "Task range per microservice. Prod: 2-6 (QA: 1-2)"
+  type = object({
+    min        = number
+    max        = number
+    cpu_target = optional(number, 60)
+  })
+  default = { min = 2, max = 6, cpu_target = 60 }
+}
+
+variable "db_instance_class" {
+  description = "RDS class. Prod: db.t3.small (QA: db.t3.micro)"
+  type        = string
+  default     = "db.t3.small"
+}
+
+variable "n8n_instance_type" {
+  description = "Elastic Beanstalk instance of n8n (QA: t3.small)"
+  type        = string
+  default     = "t3.medium"
+}
+
+variable "bastion_instance_type" {
+  type    = string
+  default = "t3.small"
+}
+
+variable "bastion_elastic_ip" {
+  description = "Prod: fixed Elastic IP that admins whitelist"
   type        = bool
   default     = true
 }

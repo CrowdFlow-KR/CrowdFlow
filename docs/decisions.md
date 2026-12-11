@@ -159,3 +159,18 @@ localStorage on the web, encrypted with the OS keychain (Electron `safeStorage`)
 iOS Keychain / Android Keystore (`expo-secure-store`) on mobile. Electron runs with `contextIsolation` and `sandbox`, serves the
 UI from `app://crowdflow` (an origin allowed in CORS, unlike `file://`) and exposes only three
 token calls to the page.
+
+## ADR-12. API Gateway is the only entry point: internal ALB behind a VPC link
+
+**Decision.** The ALB is internal and lives in the private subnets. API Gateway (HTTP API) reaches it through
+a VPC link. The ECS tasks run in the private subnets without a public IP; ECR, CloudWatch Logs, Secrets Manager
+and S3 are reached through VPC endpoints instead of a NAT Gateway.
+
+**Why.** With a public ALB anyone could skip the gateway, and with it the throttling and the access log.
+Requirement 10 also asks for containers in private subnets. A NAT Gateway costs about USD 33 a month per AZ
+and is not available in the Learner Lab; four interface endpoints in one AZ cost about USD 29 a month in QA,
+and the S3 gateway endpoint is free.
+
+**Trade-off.** Kafka and n8n still pull public images (Docker Hub), so they stay in the public subnets with
+security groups that only accept traffic from the services. `private_entry = false` restores the public ALB
+as a fallback.

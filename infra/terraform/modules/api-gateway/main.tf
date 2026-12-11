@@ -1,5 +1,6 @@
 # Single public entry point (HTTP API):
-#   ANY /, ANY /{proxy+} -> ALB (HTTP proxy) -> ECS / EC2 targets
+#   ANY /, ANY /{proxy+} -> VPC link -> internal ALB -> ECS / EC2 targets
+#   (or the ALB's public DNS when no VPC link is given)
 #   <lambda routes> -> Lambda functions
 
 resource "aws_apigatewayv2_api" "this" {
@@ -36,7 +37,57 @@ resource "aws_apigatewayv2_stage" "default" {
 }
 
 # --- Default route: everything else goes to the load balancer ---
+# Private (vpc_link set): API Gateway reaches the internal ALB through a VPC link, so the ALB has no
+# public address and the gateway is the only way in. Public: it calls the ALB over its public DNS.
+locals {
+  private = var.vpc_link != null
+}
+
+resource "aws_security_group" "vpc_link" {
+  count = local.private ? 1 : 0
+
+  name        = "${var.name}-vpc-link-sg"
+  description = "API Gateway VPC link to the internal ALB"
+  vpc_id      = var.vpc_link.vpc_id
+
+  tags = { Name = "${var.name}-vpc-link-sg" }
+}
+
+resource "aws_vpc_security_group_egress_rule" "vpc_link_to_alb" {
+  count = local.private ? 1 : 0
+
+  security_group_id = aws_security_group.vpc_link[0].id
+  description       = "HTTP to the internal ALB"
+  ip_protocol       = "tcp"
+  from_port         = 80
+  to_port           = 80
+  cidr_ipv4         = var.vpc_link.vpc_cidr
+}
+
+resource "aws_apigatewayv2_vpc_link" "this" {
+  count = local.private ? 1 : 0
+
+  name               = "${var.name}-vpc-link"
+  subnet_ids         = var.vpc_link.subnet_ids
+  security_group_ids = [aws_security_group.vpc_link[0].id]
+}
+
+# The private integration forwards the original path, so "/" and "/{proxy+}" share it.
+resource "aws_apigatewayv2_integration" "alb_private" {
+  count = local.private ? 1 : 0
+
+  api_id               = aws_apigatewayv2_api.this.id
+  integration_type     = "HTTP_PROXY"
+  integration_method   = "ANY"
+  connection_type      = "VPC_LINK"
+  connection_id        = aws_apigatewayv2_vpc_link.this[0].id
+  integration_uri      = var.vpc_link.listener_arn
+  timeout_milliseconds = 29000
+}
+
 resource "aws_apigatewayv2_integration" "alb" {
+  count = local.private ? 0 : 1
+
   api_id               = aws_apigatewayv2_api.this.id
   integration_type     = "HTTP_PROXY"
   integration_method   = "ANY"
@@ -44,14 +95,10 @@ resource "aws_apigatewayv2_integration" "alb" {
   timeout_milliseconds = 29000
 }
 
-resource "aws_apigatewayv2_route" "alb" {
-  api_id    = aws_apigatewayv2_api.this.id
-  route_key = "ANY /{proxy+}"
-  target    = "integrations/${aws_apigatewayv2_integration.alb.id}"
-}
-
 # "/{proxy+}" does not match the bare root, where the web app starts.
 resource "aws_apigatewayv2_integration" "alb_root" {
+  count = local.private ? 0 : 1
+
   api_id               = aws_apigatewayv2_api.this.id
   integration_type     = "HTTP_PROXY"
   integration_method   = "ANY"
@@ -59,10 +106,27 @@ resource "aws_apigatewayv2_integration" "alb_root" {
   timeout_milliseconds = 29000
 }
 
+resource "aws_apigatewayv2_route" "alb" {
+  api_id    = aws_apigatewayv2_api.this.id
+  route_key = "ANY /{proxy+}"
+  target    = "integrations/${local.private ? aws_apigatewayv2_integration.alb_private[0].id : aws_apigatewayv2_integration.alb[0].id}"
+}
+
 resource "aws_apigatewayv2_route" "alb_root" {
   api_id    = aws_apigatewayv2_api.this.id
   route_key = "ANY /"
-  target    = "integrations/${aws_apigatewayv2_integration.alb_root.id}"
+  target    = "integrations/${local.private ? aws_apigatewayv2_integration.alb_private[0].id : aws_apigatewayv2_integration.alb_root[0].id}"
+}
+
+# State written before the private integration existed.
+moved {
+  from = aws_apigatewayv2_integration.alb
+  to   = aws_apigatewayv2_integration.alb[0]
+}
+
+moved {
+  from = aws_apigatewayv2_integration.alb_root
+  to   = aws_apigatewayv2_integration.alb_root[0]
 }
 
 # --- Lambda routes ---

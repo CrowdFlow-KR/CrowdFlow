@@ -183,3 +183,37 @@ run "workspace_outside_tf_sh_is_flagged" {
   # terraform test runs in the "default" workspace: the check must warn about it.
   expect_failures = [check.known_account]
 }
+
+run "api_gateway_is_the_single_entry_point" {
+  command = plan
+
+  # Tests run in the "default" workspace, which the check rightly flags.
+  expect_failures = [check.known_account]
+
+  assert {
+    condition     = output.alb.internal == true
+    error_message = "the ALB is internal: only the API Gateway VPC link reaches it"
+  }
+}
+
+run "qa_is_small_on_purpose" {
+  command = plan
+
+  # Tests run in the "default" workspace, which the check rightly flags.
+  expect_failures = [check.known_account]
+
+  assert {
+    condition     = alltrue([for s in values(local.services) : s.autoscaling.min == 1 && s.autoscaling.max == 2])
+    error_message = "QA starts one task per service and scales to two at most, so the load test saturates it"
+  }
+
+  assert {
+    condition     = var.bastion_elastic_ip == false && output.instances.bastion.elastic_ip == false
+    error_message = "the QA bastion has no Elastic IP"
+  }
+
+  assert {
+    condition     = var.az_count == 2 && var.endpoint_az_count == 1
+    error_message = "QA uses two AZs and one AZ of endpoints"
+  }
+}

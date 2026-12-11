@@ -20,6 +20,7 @@ module "qa_network" {
   source   = "../../modules/network"
   name     = local.name
   vpc_cidr = local.account.spoke_cidr
+  az_count = var.az_count
 }
 
 module "transit_gateway" {
@@ -53,19 +54,23 @@ module "bastion" {
   subnet_id         = module.hub_network.public_subnet_ids[0]
   key_name          = var.key_name
   ssh_allowed_cidrs = var.ssh_allowed_cidrs
+  instance_type     = var.bastion_instance_type
+  elastic_ip        = var.bastion_elastic_ip
 }
 
 # ---------------------------------------------------------------------------
-# Load balancer: path-based routing to EC2 (Nginx reverse proxy) and ECS
+# Load balancer: path-based routing to EC2 (Nginx reverse proxy) and ECS.
+# Internal (private subnets): only API Gateway reaches it, through its VPC link.
 # ---------------------------------------------------------------------------
 module "alb" {
   source = "../../modules/load-balancer"
 
-  name              = local.name
-  vpc_id            = module.qa_network.vpc_id
-  vpc_cidr          = module.qa_network.vpc_cidr
-  public_subnet_ids = module.qa_network.public_subnet_ids
-  default_target    = "web"
+  name           = local.name
+  vpc_id         = module.qa_network.vpc_id
+  vpc_cidr       = module.qa_network.vpc_cidr
+  subnet_ids     = var.private_entry ? module.qa_network.private_subnet_ids : module.qa_network.public_subnet_ids
+  internal       = var.private_entry
+  default_target = "web"
 
   targets = {
     web = {
@@ -142,8 +147,9 @@ locals {
       image                      = "${local.ecr_registry}/crowdflow/auth:${var.image_tag}"
       container_port             = 8081
       target_group_arn           = module.alb.target_group_arns["auth"]
-      cpu                        = 512
-      memory                     = 1024
+      cpu                        = var.service_cpu
+      memory                     = var.service_memory
+      autoscaling                = var.service_autoscaling
       health_check_grace_seconds = 120
       environment = {
         DB_URL               = module.auth_db.jdbc_url
@@ -162,8 +168,9 @@ locals {
       image                      = "${local.ecr_registry}/crowdflow/venue:${var.image_tag}"
       container_port             = 8082
       target_group_arn           = module.alb.target_group_arns["venue"]
-      cpu                        = 512
-      memory                     = 1024
+      cpu                        = var.service_cpu
+      memory                     = var.service_memory
+      autoscaling                = var.service_autoscaling
       health_check_grace_seconds = 120
       environment = {
         DB_URL                  = module.venue_db.jdbc_url
@@ -185,14 +192,27 @@ module "ecs" {
 
   name                  = local.name
   vpc_id                = module.qa_network.vpc_id
-  subnet_ids            = module.qa_network.public_subnet_ids
+  subnet_ids            = module.qa_network.private_subnet_ids
   alb_security_group_id = module.alb.security_group_id
   task_role_arn         = data.aws_iam_role.lab.arn
   region                = var.region
   services              = local.services
 
-  # The target groups must be attached to the listener before the services register tasks.
-  depends_on = [module.alb]
+  # The target groups must be attached to the listener before the services register tasks,
+  # and private tasks need the endpoints to pull their image.
+  depends_on = [module.alb, module.endpoints]
+}
+
+# Private subnets have no internet route: ECR, logs and secrets are reached through endpoints.
+module "endpoints" {
+  source = "../../modules/vpc-endpoints"
+
+  name            = local.name
+  vpc_id          = module.qa_network.vpc_id
+  vpc_cidr        = module.qa_network.vpc_cidr
+  subnet_ids      = slice(module.qa_network.private_subnet_ids, 0, var.endpoint_az_count)
+  route_table_ids = [module.qa_network.private_route_table_id]
+  region          = var.region
 }
 
 # --- auth: RDS PostgreSQL in the private subnets ---------------------------
@@ -336,8 +356,16 @@ module "status_function" {
 module "api_gateway" {
   source = "../../modules/api-gateway"
 
-  name         = local.name
-  alb_dns_name = module.alb.dns_name
+  name = local.name
+
+  # Private entry: the gateway reaches the internal ALB through a VPC link.
+  alb_dns_name = var.private_entry ? null : module.alb.dns_name
+  vpc_link = var.private_entry ? {
+    vpc_id       = module.qa_network.vpc_id
+    vpc_cidr     = module.qa_network.vpc_cidr
+    subnet_ids   = module.qa_network.private_subnet_ids
+    listener_arn = module.alb.listener_arn
+  } : null
 
   lambda_routes = {
     "GET /lambda/status" = {
