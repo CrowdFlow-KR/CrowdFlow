@@ -245,6 +245,11 @@ run "prod_is_bigger_than_qa" {
   }
 
   assert {
+    condition     = var.api_rate_limit >= 10 * 50
+    error_message = "the Prod gateway accepts at least ten times the QA rate"
+  }
+
+  assert {
     condition     = var.db_instance_class != "db.t3.micro" && var.instance_type != "t3.micro"
     error_message = "Prod databases and instances are bigger than QA's"
   }

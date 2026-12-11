@@ -27,3 +27,15 @@ variable "lambda_routes" {
   }))
   default = {}
 }
+
+variable "throttling_rate_limit" {
+  description = "Steady requests per second accepted by the API (QA 50, Prod 1000)"
+  type        = number
+  default     = 50
+}
+
+variable "throttling_burst_limit" {
+  description = "Requests accepted in a burst above the steady rate"
+  type        = number
+  default     = 100
+}
