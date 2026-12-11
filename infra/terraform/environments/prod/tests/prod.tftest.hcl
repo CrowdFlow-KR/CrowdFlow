@@ -29,15 +29,15 @@ variables {
   image_tag      = "abc123"
 }
 
-run "auth_and_venue_are_deployed" {
+run "the_four_services_are_deployed" {
   command = plan
 
   # Tests run in the "default" workspace, which the check rightly flags.
   expect_failures = [check.known_account]
 
   assert {
-    condition     = keys(local.services) == ["auth", "venue"]
-    error_message = "auth and venue run on ECS"
+    condition     = keys(local.services) == ["alert", "auth", "notification", "venue"]
+    error_message = "the four microservices run on ECS"
   }
 }
 
@@ -124,13 +124,17 @@ run "venue_uses_its_own_rds_kafka_and_the_jwks_of_auth" {
       security_group_id = "sg-alb"
       listener_arn      = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/alb/1/2"
       direct_urls = {
-        auth  = "http://crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com:8081"
-        venue = "http://crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com:8082"
+        auth         = "http://crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com:8081"
+        venue        = "http://crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com:8082"
+        alert        = "http://crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com:8084"
+        notification = "http://crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com:8085"
       }
       target_group_arns = {
-        web   = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/1"
-        auth  = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/auth/1"
-        venue = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/venue/1"
+        web          = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/1"
+        auth         = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/auth/1"
+        venue        = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/venue/1"
+        alert        = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/alert/1"
+        notification = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/notification/1"
       }
     }
   }
@@ -252,5 +256,58 @@ run "prod_is_bigger_than_qa" {
   assert {
     condition     = var.db_instance_class != "db.t3.micro" && var.instance_type != "t3.micro"
     error_message = "Prod databases and instances are bigger than QA's"
+  }
+}
+
+run "alert_uses_dynamodb_and_reaches_venue_through_the_alb" {
+  command = plan
+
+  expect_failures = [check.known_account]
+
+  override_module {
+    target = module.alb
+    outputs = {
+      dns_name          = "crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com"
+      security_group_id = "sg-alb"
+      listener_arn      = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/alb/1/2"
+      direct_urls = {
+        auth         = "http://crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com:8081"
+        venue        = "http://crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com:8082"
+        alert        = "http://crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com:8084"
+        notification = "http://crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com:8085"
+      }
+      target_group_arns = {
+        web          = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/1"
+        auth         = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/auth/1"
+        venue        = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/venue/1"
+        alert        = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/alert/1"
+        notification = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/notification/1"
+      }
+    }
+  }
+
+  assert {
+    condition     = aws_dynamodb_table.alerts.hash_key == "id" && one([for i in aws_dynamodb_table.alerts.global_secondary_index : i.hash_key]) == "venueId"
+    error_message = "alerts are keyed by id with a byVenue index, as DynamoAlertStore expects"
+  }
+
+  assert {
+    condition     = local.services.alert.environment.VENUE_URL == "http://crowdflow-prod-alb-123.us-east-1.elb.amazonaws.com:8082"
+    error_message = "alert reads zone capacities from venue through the internal ALB"
+  }
+
+  assert {
+    condition     = length(local.services.alert.secrets) == 0 && !contains(keys(local.services.alert.environment), "AWS_ACCESS_KEY_ID")
+    error_message = "alert signs its DynamoDB calls with the task role, never with keys"
+  }
+
+  assert {
+    condition     = contains(keys(local.services.notification.secrets), "DB_PASSWORD") && !contains(keys(local.services.notification.environment), "DB_PASSWORD")
+    error_message = "notification gets its database password as an ECS secret"
+  }
+
+  assert {
+    condition     = alltrue([for s in ["alert", "notification"] : contains(keys(local.services), s)])
+    error_message = "alert and notification are deployed as ECS services"
   }
 }
