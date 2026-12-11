@@ -22,6 +22,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - CPU target-tracking autoscaling per microservice: QA 1-2 tasks, Prod 2-6 (CF-75).
 - Terraform state in S3 with a DynamoDB lock per lab account, bootstrapped by CloudFormation when missing;
   `infra.yml` plans QA on pull requests and applies QA or Prod by hand (CF-72).
+- `deploy.yml`: QA on push to `qa`, Prod on push to `main` after the `production` approval; only changed
+  images are built (`qa-<sha>`, `prod-vX.Y.Z`), the rest are retagged; Newman runs through the API Gateway
+  after every deployment (CF-79).
+- `release.yml` tags `vX.Y.Z` and publishes the GitHub release from this file; `apps.yml` builds the web,
+  `.exe`, `.dmg` and APK per environment and copies them to S3; SonarQube step in CI (CF-79, CF-102).
 - `terraform output` inventory: VPCs, subnets, security groups, target groups, instances and task counts (CF-78).
 
 ### Changed

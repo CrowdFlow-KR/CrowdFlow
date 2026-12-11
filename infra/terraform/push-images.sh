@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the service images and pushes them to the ECR of one Learner Lab account.
-# Same job as .github/workflows/release.yml, for when it is run from a laptop.
+# The images job of .github/workflows/deploy.yml, for when it is run from a laptop.
 #
 # Usage (from infra/terraform, in Git Bash; ECR must exist: ./tf.sh <account> apply -target=module.ecr):
 #   ./push-images.sh qa-1            # tag = current commit

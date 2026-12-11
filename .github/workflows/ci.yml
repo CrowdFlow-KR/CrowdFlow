@@ -219,9 +219,56 @@ jobs:
             apps/mobile/coverage/
           retention-days: 14
 
+  # Static analysis. Needs the SONAR_HOST_URL and SONAR_TOKEN secrets; without them it only warns.
+  sonar:
+    name: SonarQube analysis
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    defaults:
+      run:
+        working-directory: services
+    steps:
+      - name: SonarQube configured?
+        id: configured
+        working-directory: .
+        run: |
+          if [ -z "$SONAR_HOST_URL" ] || [ -z "$SONAR_TOKEN" ]; then
+            echo "::warning::SONAR_HOST_URL or SONAR_TOKEN is not set: SonarQube analysis skipped."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.configured.outputs.run == 'true'
+        with:
+          fetch-depth: 0 # blame information for new-code detection
+
+      - uses: actions/setup-java@v4
+        if: steps.configured.outputs.run == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: services/**/pom.xml
+
+      # verify writes the JaCoCo report (unit + functional tests) that SonarQube reads for coverage.
+      - name: Analyse
+        if: steps.configured.outputs.run == 'true'
+        run: |
+          mvn -B -ntp -s config/maven-settings.xml verify \
+            org.sonarsource.scanner.maven:sonar-maven-plugin:5.0.0.4389:sonar \
+            -Dsonar.projectKey=crowdflow -Dsonar.projectName=CrowdFlow \
+            -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml
+
   ci-gate:
     name: ci-gate
-    needs: [changes, lint-services, services, infra, frontend]
+    needs: [changes, lint-services, services, infra, frontend, sonar]
     if: always()
     runs-on: ubuntu-24.04
     steps:
