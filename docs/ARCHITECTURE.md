@@ -72,7 +72,7 @@ flowchart LR
 flowchart LR
     feature[feature/CF-XX] -->|PR: ci.yml + qa-tests.yml| dev
     dev -->|PR| qa
-    qa -->|push: deploy.yml| qaenv[QA account<br/>images qa-&lt;sha&gt;, terraform apply, Newman]
+    qa -->|push: deploy.yml| qaenv[QA account<br/>images qa-SHA, terraform apply, Newman]
     qa -->|PR slices, at most 100 files| main
     main -->|push: deploy.yml| approval{production<br/>approval}
     approval --> prodenv[Prod account<br/>images prod-vX.Y.Z, terraform apply, Newman]
