@@ -53,6 +53,11 @@ jobs:
           docker run --rm --network host -v "$PWD/tests/load:/scripts" -e ADMIN_PASSWORD \
             grafana/k6:2.4.0 run --no-color --summary-export=/scripts/results/venue-read.json /scripts/venue-read.js
 
+      - name: Load test, crowd alerts (k6)
+        run: |
+          docker run --rm --network host -v "$PWD/tests/load:/scripts" -e ADMIN_PASSWORD \
+            grafana/k6:2.4.0 run --no-color --summary-export=/scripts/results/alert-occupancy.json /scripts/alert-occupancy.js
+
       - name: Load test, login (k6)
         run: |
           docker run --rm --network host -v "$PWD/tests/load:/scripts" -e ADMIN_PASSWORD \
@@ -84,6 +89,78 @@ jobs:
           path: |
             tests/e2e/results/
             tests/load/results/
+            compose.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
+
+  playwright:
+    name: Frontend - Playwright E2E
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create .env
+        run: |
+          admin_password="$(openssl rand -hex 16)"
+          echo "::add-mask::$admin_password"
+          {
+            echo "POSTGRES_PASSWORD=crowdflow"
+            echo "ADMIN_EMAIL=admin@crowdflow.local"
+            echo "ADMIN_PASSWORD=$admin_password"
+            echo "N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)"
+          } > .env
+          echo "ADMIN_PASSWORD=$admin_password" >> "$GITHUB_ENV"
+
+      # The stack builds in the background while the web app and the browser are prepared.
+      - name: Start the stack
+        run: docker compose up -d --build
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+
+      - name: Build the web app for the local stack
+        run: pnpm turbo run build --filter=@crowdflow/web
+        env:
+          VITE_AUTH_URL: http://localhost:8081
+          VITE_VENUE_URL: http://localhost:8082
+          VITE_ALERT_URL: http://localhost:8084
+
+      - name: Install Chromium
+        run: pnpm --filter @crowdflow/web exec playwright install --with-deps chromium
+
+      - name: Wait for the stack
+        run: docker compose up -d --wait --wait-timeout 300
+
+      - name: Playwright
+        run: pnpm --filter @crowdflow/web run e2e
+        env:
+          ADMIN_EMAIL: admin@crowdflow.local
+
+      - name: Service logs
+        if: failure()
+        run: docker compose logs --no-color > compose.log && tail -n 300 compose.log
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/web/e2e-report/
+            apps/web/test-results/
             compose.log
           if-no-files-found: ignore
           retention-days: 14
