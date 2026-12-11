@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { VenueDetailViewModel, type VenueDetailState } from '@crowdflow/core';
 import { useServices } from '../ServicesContext';
@@ -63,21 +63,38 @@ interface SectionProps {
   canConfigure: boolean;
 }
 
+// Counts the edits made to a form. An add waits for the route check, so on a slow network the user may
+// already be typing the next item when it finishes: the form is cleared only if nobody touched it meanwhile.
+function useEditCount() {
+  const edits = useRef(0);
+  return {
+    onInput: () => {
+      edits.current += 1;
+    },
+    untouchedSince: () => {
+      const at = edits.current;
+      return () => edits.current === at;
+    },
+  };
+}
+
 function ZonesSection({ vm, state, canConfigure }: SectionProps) {
   const [name, setName] = useState('');
   const [capacity, setCapacity] = useState('');
   const [area, setArea] = useState('');
   const [threshold, setThreshold] = useState('80');
+  const edits = useEditCount();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    const untouched = edits.untouchedSince();
     const ok = await vm.addZone({
       name,
       capacity: toNumber(capacity),
       areaSquareMeters: toNumber(area),
       alertThresholdPercent: toNumber(threshold),
     });
-    if (ok) {
+    if (ok && untouched()) {
       setName('');
       setCapacity('');
       setArea('');
@@ -126,7 +143,7 @@ function ZonesSection({ vm, state, canConfigure }: SectionProps) {
         </div>
       )}
       {canConfigure && (
-        <form className="inline-form" onSubmit={submit} noValidate aria-label="New zone">
+        <form className="inline-form" onSubmit={submit} onInput={edits.onInput} noValidate aria-label="New zone">
           <Field label="Zone name">
             <input value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
@@ -152,10 +169,12 @@ function ExitsSection({ vm, state, canConfigure }: SectionProps) {
   const [zoneId, setZoneId] = useState('');
   const [name, setName] = useState('');
   const [perMinute, setPerMinute] = useState('');
+  const edits = useEditCount();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (await vm.addExit({ zoneId, name, capacityPerMinute: toNumber(perMinute) })) {
+    const untouched = edits.untouchedSince();
+    if ((await vm.addExit({ zoneId, name, capacityPerMinute: toNumber(perMinute) })) && untouched()) {
       setName('');
       setPerMinute('');
     }
@@ -180,7 +199,7 @@ function ExitsSection({ vm, state, canConfigure }: SectionProps) {
         </ul>
       )}
       {canConfigure && state.zones.length > 0 && (
-        <form className="inline-form" onSubmit={submit} noValidate aria-label="New exit">
+        <form className="inline-form" onSubmit={submit} onInput={edits.onInput} noValidate aria-label="New exit">
           <ZoneSelect label="Zone" zones={state.zones} value={zoneId} onChange={setZoneId} />
           <Field label="Exit name">
             <input value={name} onChange={(e) => setName(e.target.value)} />
@@ -202,16 +221,18 @@ function ConnectionsSection({ vm, state, canConfigure }: SectionProps) {
   const [to, setTo] = useState('');
   const [distance, setDistance] = useState('');
   const [width, setWidth] = useState('');
+  const edits = useEditCount();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    const untouched = edits.untouchedSince();
     const ok = await vm.addConnection({
       fromZoneId: from,
       toZoneId: to,
       distanceMeters: toNumber(distance),
       widthMeters: toNumber(width),
     });
-    if (ok) {
+    if (ok && untouched()) {
       setDistance('');
       setWidth('');
     }
@@ -240,7 +261,7 @@ function ConnectionsSection({ vm, state, canConfigure }: SectionProps) {
         </ul>
       )}
       {canConfigure && state.zones.length > 1 && (
-        <form className="inline-form" onSubmit={submit} noValidate aria-label="New connection">
+        <form className="inline-form" onSubmit={submit} onInput={edits.onInput} noValidate aria-label="New connection">
           <ZoneSelect label="From" zones={state.zones} value={from} onChange={setFrom} />
           <ZoneSelect label="To" zones={state.zones} value={to} onChange={setTo} />
           <Field label="Distance (m)">

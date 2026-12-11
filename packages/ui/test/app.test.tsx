@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryTokenStorage, createServices } from '@crowdflow/core';
 import { CrowdFlowApp } from '../src';
@@ -190,6 +190,41 @@ describe('venue layout forms', () => {
 
     expect(await screen.findByRole('cell', { name: 'Hall' })).toBeInTheDocument();
     expect(screen.getByText('100')).toBeInTheDocument(); // left for new zones
+    await waitFor(() => expect(within(form).getByLabelText('Zone name')).toHaveValue('')); // ready for the next one
+  });
+
+  it('keeps what the user types while the route check of the last zone is still loading', async () => {
+    let added = false;
+    let release: () => void = () => {};
+    const routeCheckDone = new Promise<void>((resolve) => (release = resolve));
+    const backend = backendFor('VENUE_ADMIN')
+      .on('POST /api/venues/v-1/zones', () => {
+        added = true;
+        return { status: 201, body: { ...zone, id: 'z-b', name: 'Hall', capacity: 300 } };
+      })
+      .on('GET /api/venues/v-1/route-check', async () => {
+        if (added) await routeCheckDone; // a slow network: the check answers after the user moved on
+        return { status: 200, body: { valid: false, zonesWithoutExit: ['z-a'] } };
+      });
+    await renderSignedIn('VENUE_ADMIN', '/venues/v-1', backend);
+    const user = userEvent.setup();
+    const form = await screen.findByRole('form', { name: 'New zone' });
+    const zoneName = within(form).getByLabelText('Zone name');
+
+    await user.type(zoneName, 'Hall');
+    await user.type(within(form).getByLabelText('Capacity'), '300');
+    await user.type(within(form).getByLabelText('Area (m²)'), '150');
+    await user.click(within(form).getByRole('button', { name: 'Add zone' }));
+    expect(await screen.findByRole('cell', { name: 'Hall' })).toBeInTheDocument();
+
+    await user.clear(zoneName);
+    await user.type(zoneName, 'Gate');
+    release();
+
+    // Once the add finishes the form is left as the user has it: nothing they typed is wiped.
+    await waitFor(() => expect(within(form).getByRole('button', { name: 'Add zone' })).toBeEnabled());
+    expect(zoneName).toHaveValue('Gate');
+    expect(within(form).getByLabelText('Capacity')).toHaveValue('300');
   });
 });
 
