@@ -3,6 +3,26 @@
 Baseline: `origin/dev` at `e1b780d` (PR #9). `main` only holds the first commit, so `dev` is 56 commits and
 268 files ahead of it. Every PR to `main` has to be a slice of at most 100 files (see "Production slices").
 
+## Progress on 2026-12-10
+
+Six stacked branches, each merged into `dev` in this order (each pull request lists the one before it):
+
+| Branch | Requirements | What it closes |
+|---|---|---|
+| `feature/CF-76-private-entry` | 9, 10, 11 | Internal ALB behind an API Gateway VPC link (single entry), ECS tasks in private subnets with VPC endpoints, CPU autoscaling (QA 1-2, Prod 2-6), QA ≠ Prod (AZs, sizes, bastion EIP only in Prod), full `terraform output` inventory |
+| `feature/CF-72-remote-state` | 9 | S3 state + DynamoDB lock per account, bootstrapped by CloudFormation; the "state exists → incremental, else bootstrap" logic in `tf.sh` and `ci/init.sh`; `infra.yml` |
+| `feature/CF-79-deploy-pipeline` | 7, 8 | `deploy.yml` (QA on push, Prod after `production` approval, only changed images built, `qa-<sha>` / `prod-vX.Y.Z`, Newman after deploy), `release.yml` (SemVer tag + release), `apps.yml` (.exe/.dmg/APK/web to S3), SonarQube step |
+| `feature/CF-90-n8n-workflows` | 2 | WF3 user onboarding (`user.created` from auth on Kafka) and WF4 health monitor (every minute, alert on DOWN), with read APIs checked by Newman |
+| `feature/CF-92-load-100k` | 15 | `capacity-100k.js` + `load.yml`: 100,000 requests against QA or Prod; gateway limits per environment |
+| `feature/CF-93-delivery-docs` | 5, 16 | Mermaid architecture, COSTS, SLA, video checklist, per-service patterns table |
+
+Left out of this delivery on purpose (decision of 2026-12-10): Keycloak (4), alert and notification services
+with the saga and Resilience4j (1, 13), web on S3 (3), Prometheus and Grafana (14). Playwright E2E comes once
+the full flow exists. Manual steps in GitHub: environments `qa`, `prod`, `production` and branch protection
+of `main` ([CONTRIBUTING.md](../CONTRIBUTING.md#github-setup-once)).
+
+## Audit of 2026-12-09
+
 Legend: ✅ done · 🟡 partial · ❌ missing.
 
 ## Requirements
