@@ -30,9 +30,9 @@ Where each principle shows up in CrowdFlow, with the files to look at.
 - `services/pom.xml` defines versions, the test stack, Failsafe and the coverage rule once for every Java service.
 - Terraform modules (`infra/terraform/modules/*`) describe a network, an ECS service or an ECR repository once; each environment only passes values. The 13 ECR repositories come from a single `for_each`.
 - The JWT claims are built in a single place (`JwtTokenIssuer`).
-- Known repetition: the `roles` → authorities converter is copied in the `SecurityConfig` of auth and venue.
-  With two services a shared library is not worth it yet; when a third Java service needs it,
-  it moves to a shared `services/common-security` module.
+- Resource-server security, CORS and error answers live once in `services/platform-common`
+  (`PlatformSecurityAutoConfiguration`, `RolesClaimConverter`, `CommonProblemHandler`); they used to be copied
+  in auth and venue.
 
 ## KISS (keep it simple)
 
@@ -43,7 +43,6 @@ Where each principle shows up in CrowdFlow, with the files to look at.
 ## YAGNI (you aren't gonna need it)
 
 - No SAGA until an operation spans several services (`docs/decisions.md`, ADR-3).
-- No Turborepo until there is frontend code (ADR-7).
 - The n8n notification channel is a placeholder until the channel is chosen; nothing is built for a channel nobody asked for.
 
 ## Low coupling
@@ -62,6 +61,50 @@ Where each principle shows up in CrowdFlow, with the files to look at.
 - The domain has no framework code: no JPA, Spring or Jackson annotations in `domain/`. JPA mappings stay in the adapter (`VenueEntities`) and are translated to and from the domain.
 - Invariants live inside the objects: an invalid `Zone` or `User` cannot be created (the constructor throws), and `User.roles()` is an immutable copy.
 - The password hash never leaves auth: `UserResponse` has no hash field and the JWKS endpoint publishes only the public part of the key.
+
+## Per service: principle or pattern → class → why
+
+### auth
+
+| Principle / pattern | Where (exact class) | Why |
+|---|---|---|
+| Ports and adapters (hexagonal) | `application/port/in/*UseCase`, `application/port/out/{UserRepository, PasswordHasher, TokenIssuer, RefreshTokenStore, UserEventPublisher}` | The use cases do not know HTTP, JPA, BCrypt, JWT or Kafka; each technology is one adapter |
+| Single responsibility | `JwtTokenIssuer` (signs tokens), `BCryptPasswordHasher` (hashes), `ApiExceptionHandler` (errors to HTTP) | One reason to change each |
+| Interface segregation | `AuthenticateUserUseCase`, `RegisterUserUseCase`, `ManageUsersUseCase` | `AuthController` only sees login/refresh/logout; `UserController` only sees user management |
+| Dependency inversion | `UserManagementService` → `UserEventPublisher` ← `KafkaUserEventPublisher` | The service announces a user without knowing Kafka exists; tests pass a recording fake |
+| Strategy | `UserEventsConfig` picks `KafkaUserEventPublisher` or the logging publisher by `crowdflow.events.enabled` | Same use case, different delivery per environment, no `if` in the service |
+| Factory method | `User.create(...)`, `RefreshToken.issue(...)` | Invariants (normalized email, at least one role) are checked in one place |
+| Repository | `UserPersistenceAdapter`, `RefreshTokenPersistenceAdapter` | Persistence behind a collection-like interface; JPA entities never leave the adapter |
+| Observer (after commit) | `KafkaUserEventPublisher` registers a `TransactionSynchronization` | The event is sent only when the registration really committed (ADR-13) |
+
+### venue
+
+| Principle / pattern | Where (exact class) | Why |
+|---|---|---|
+| Ports and adapters | `application/port/in/{QueryVenuesUseCase, ManageVenuesUseCase}`, `application/port/out/{VenueStore, VenueEventOutbox}` | `VenueService` only coordinates; storage and messaging are adapters |
+| Interface segregation (CQRS-lite) | `QueryVenuesUseCase` vs `ManageVenuesUseCase` | Reads and writes evolve separately; read-only clients cannot change data |
+| Transactional outbox | `OutboxAdapter` (writes the event in the same transaction), `OutboxRelay` (publishes it) | A change and its event are never out of sync, even if Kafka is down (ADR-2) |
+| Factory method | `Venue.create`, `Zone.create`, `Exit.create`, `Connection.create`, `VenueChangedEvent.of` | Each object is valid from birth; ids and timestamps are set in one place |
+| Domain service / value object | `RouteCheck.of(zones, exits, connections)` | The "every zone reaches an exit" rule is pure domain logic, tested without Spring |
+| Repository | `VenueStoreAdapter` over `VenueJpaRepositories` | The domain records stay free of JPA annotations |
+| Idempotent consumer (consumer side) | n8n `venue-events.json`, primary key on `event_id` | At-least-once delivery without duplicate audit entries |
+
+### platform-common (shared by every service)
+
+| Principle / pattern | Where (exact class) | Why |
+|---|---|---|
+| DRY | `PlatformSecurityAutoConfiguration`, `CommonProblemHandler` | Resource-server security, CORS and RFC 9457 errors are written once (was copied in auth and venue) |
+| Open/closed | `PlatformSecurityAutoConfiguration` backs off when a service defines its own `SecurityFilterChain` | A service can extend or replace the defaults without editing the library |
+| Adapter | `RolesClaimConverter` | Maps both Keycloak realm roles and auth's `roles` claim to Spring authorities |
+
+### Infrastructure and automation
+
+| Principle / pattern | Where | Why |
+|---|---|---|
+| Gateway (single entry point) | `modules/api-gateway` with a VPC link to the internal ALB | Throttling, logging and routing in one place (ADR-12) |
+| Circuit breaker (deployments) | `deployment_circuit_breaker { rollback = true }` in `modules/ecs` | A release that never gets healthy rolls back by itself |
+| Health endpoint monitoring | n8n WF4 `health-monitor.json` | An outage is recorded and alerted within a minute |
+| Autoscaling (target tracking) | `aws_appautoscaling_policy.cpu` in `modules/ecs` | Capacity follows the load; Prod 2-6 tasks |
 
 ## How the tests enforce them
 
