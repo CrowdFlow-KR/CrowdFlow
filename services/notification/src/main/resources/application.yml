@@ -1,0 +1,72 @@
+server:
+  port: ${PORT:8085}
+  shutdown: graceful
+
+spring:
+  application:
+    name: notification
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/notification}
+    username: ${DB_USER:crowdflow}
+    password: ${DB_PASSWORD:crowdflow}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate # schema is owned by Flyway
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+
+crowdflow:
+  security:
+    jwks-uri: ${AUTH_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    issuer: ${JWT_ISSUER:crowdflow-auth}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173,app://crowdflow,https://localhost,capacitor://localhost}
+  n8n:
+    base-url: ${N8N_URL:http://localhost:5678}
+    webhook-path: ${N8N_ALERT_WEBHOOK:/webhook/alert-dispatch}
+    timeout: PT3S
+  topics:
+    alert-created: alert.created
+    notification-sent: notification.sent
+    notification-failed: notification.failed
+
+# ADR-14: calls to n8n. 3 attempts 500 ms apart; the breaker opens when half of the last 10 calls
+# fail and lets trial calls through after 30 s.
+resilience4j:
+  retry:
+    instances:
+      n8n:
+        max-attempts: 3
+        wait-duration: 500ms
+        ignore-exceptions:
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+  circuitbreaker:
+    instances:
+      n8n:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 2
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,circuitbreakers
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html

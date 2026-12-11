@@ -29,6 +29,8 @@ x-n8n-env: &n8n-env
   # WF4: monitoring listeners of the internal ALB (Terraform sets them)
   AUTH_HEALTH_URL: ${AUTH_HEALTH_URL}
   VENUE_HEALTH_URL: ${VENUE_HEALTH_URL}
+  ALERT_HEALTH_URL: ${ALERT_HEALTH_URL}
+  NOTIFICATION_HEALTH_URL: ${NOTIFICATION_HEALTH_URL}
 
 services:
   audit-schema:

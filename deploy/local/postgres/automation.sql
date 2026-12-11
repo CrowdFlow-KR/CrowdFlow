@@ -38,3 +38,17 @@ CREATE TABLE IF NOT EXISTS service_health (
 );
 
 CREATE INDEX IF NOT EXISTS idx_service_health_latest ON service_health (service, checked_at DESC);
+
+-- WF1 alert dispatch (automation/n8n/workflows/alert-dispatch.json): one row per alert the notification
+-- service hands over. alert_id is unique: a retried call from the notification service is stored once.
+CREATE TABLE IF NOT EXISTS alert_dispatch (
+    alert_id    UUID         PRIMARY KEY,
+    venue_id    UUID         NOT NULL,
+    severity    VARCHAR(20)  NOT NULL,
+    title       VARCHAR(200) NOT NULL,
+    body        TEXT         NOT NULL,
+    recipients  JSONB        NOT NULL,
+    received_at TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_alert_dispatch_venue ON alert_dispatch (venue_id, received_at DESC);

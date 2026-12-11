@@ -21,7 +21,7 @@ import org.springframework.web.client.RestClient;
 
 /**
  * Reads a zone from the venue service: GET /api/venues/{venueId}/zones/{zoneId}, with the caller's
- * token forwarded. Resilience (ADR-12): a 2 s timeout on the HTTP client, a retry for short glitches
+ * token forwarded. Resilience (ADR-14): a 2 s timeout on the HTTP client, a retry for short glitches
  * and a circuit breaker that stops calling a venue service that keeps failing. While it is open, the
  * last known copy of the zone is used (zone capacities change rarely), so alerts keep flowing.
  */

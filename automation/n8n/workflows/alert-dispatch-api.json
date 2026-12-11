@@ -1,0 +1,64 @@
+{
+  "id": "CfAlertDispApi01",
+  "name": "WF1 Alert dispatch API",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  },
+  "nodes": [
+    {
+      "id": "a1d15a70-0002-4a10-9a02-000000000001",
+      "name": "GET /webhook/alert-dispatch-log",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "5c1d7e2f-3a4b-4c5d-8e6f-7a8b9c0d1e22",
+      "notes": "Read-only view of the dispatch log. Optional query parameter: venueId.",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "alert-dispatch-log",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "a1d15a70-0002-4a10-9a02-000000000002",
+      "name": "Read dispatch log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [260, 300],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT coalesce(json_agg(json_build_object(\n         'alertId', alert_id, 'venueId', venue_id, 'severity', severity, 'title', title,\n         'recipients', recipients, 'receivedAt', received_at) ORDER BY received_at DESC), '[]'::json) AS dispatches\nFROM (SELECT * FROM alert_dispatch WHERE $1 = '' OR venue_id::text = $1 ORDER BY received_at DESC LIMIT 100) AS recent;",
+        "options": {
+          "queryReplacement": "={{ $json.query.venueId ?? '' }}"
+        }
+      },
+      "credentials": {
+        "postgres": { "id": "CfPostgresAudit1", "name": "CrowdFlow audit database" }
+      }
+    },
+    {
+      "id": "a1d15a70-0002-4a10-9a02-000000000003",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [520, 300],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.dispatches) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "GET /webhook/alert-dispatch-log": {
+      "main": [[{ "node": "Read dispatch log", "type": "main", "index": 0 }]]
+    },
+    "Read dispatch log": {
+      "main": [[{ "node": "Respond", "type": "main", "index": 0 }]]
+    }
+  },
+  "pinData": {}
+}
