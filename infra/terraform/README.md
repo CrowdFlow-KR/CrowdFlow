@@ -82,7 +82,7 @@ Credentials expire every ~4 h: paste the three `AWS_*` values again after each l
 ```bash
 cp environments/qa/terraform.tfvars.example environments/qa/terraform.tfvars   # once, optional overrides
 ./tf.sh qa-1 apply -target=module.ecr        # 1. registries first (the images must exist before the services)
-./push-images.sh qa-1                        # 2. build and push auth, venue and web, tagged with the commit
+./push-images.sh qa-1                        # 2. build and push every service and the web, tagged with the commit
 ./tf.sh qa-1 plan -var image_tag=<tag> -var web_image_tag=<tag> -out=qa-1.tfplan
 ./tf.sh qa-1 apply qa-1.tfplan               # 3. everything else (RDS takes ~10 min the first time)
 ./smoke.sh qa-1                              # 4. end-to-end tests against the API Gateway and n8n

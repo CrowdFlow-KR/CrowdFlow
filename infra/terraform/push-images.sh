@@ -11,8 +11,8 @@ cd "$(dirname "$0")"
 
 account="${1:?Usage: ./push-images.sh <account> [tag]}"
 tag="${2:-$(git rev-parse --short=12 HEAD)}"
-# "web" is the frontend (apps/web); it is built only when that folder exists.
-services="${SERVICES:-auth venue$([[ -f ../../apps/web/Dockerfile ]] && echo " web")}"
+# Every service with a Dockerfile, plus "web" (apps/web) when that folder exists.
+services="${SERVICES:-$(cd ../../services && ls -d */Dockerfile 2>/dev/null | cut -d/ -f1 | tr "\n" " ")$([[ -f ../../apps/web/Dockerfile ]] && echo "web")}"
 env_file="accounts/$account.env"
 [[ -f "$env_file" ]] || { echo "Missing $env_file (see accounts/account.env.example)"; exit 1; }
 
