@@ -114,6 +114,38 @@
               }
             }
           ]
+        },
+        {
+          "name": "notification health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{notificationUrl}}/actuator/health",
+              "host": [
+                "{{notificationUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"UP\", () => pm.expect(pm.response.json().status).to.eql(\"UP\"));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -2422,6 +2454,740 @@
       ]
     },
     {
+      "name": "6b. Alerts and saga (alert + notification + n8n WF1)",
+      "item": [
+        {
+          "name": "Add an email channel for the venue",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{notificationUrl}}/api/notifications/channels",
+              "host": [
+                "{{notificationUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "channels"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"venueId\": \"{{venueId}}\",\n  \"type\": \"EMAIL\",\n  \"target\": \"security@crowdflow.local\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"EMAIL channel\", () => pm.expect(pm.response.json().type).to.eql(\"EMAIL\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "OPERATOR cannot add channels -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{notificationUrl}}/api/notifications/channels",
+              "host": [
+                "{{notificationUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "channels"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"venueId\": \"{{venueId}}\",\n  \"type\": \"EMAIL\",\n  \"target\": \"other@crowdflow.local\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Head count under the threshold -> 204",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{alertUrl}}/api/alerts/occupancy",
+              "host": [
+                "{{alertUrl}}"
+              ],
+              "path": [
+                "api",
+                "alerts",
+                "occupancy"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"venueId\": \"{{venueId}}\",\n  \"zoneId\": \"{{zoneId}}\",\n  \"occupancy\": 1000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 204, no alert\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Head count over the threshold -> WARNING alert",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{alertUrl}}/api/alerts/occupancy",
+              "host": [
+                "{{alertUrl}}"
+              ],
+              "path": [
+                "api",
+                "alerts",
+                "occupancy"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"venueId\": \"{{venueId}}\",\n  \"zoneId\": \"{{zoneId}}\",\n  \"occupancy\": 7000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"WARNING from alertOccupancy 6800\", () => pm.expect(b.severity).to.eql(\"WARNING\"));",
+                  "pm.test(\"zone name read from venue\", () => pm.expect(b.zoneName).to.eql(\"Tribuna Norte\"));",
+                  "pm.test(\"saga started: notification PENDING or already answered\", () => pm.expect([\"PENDING\", \"SENT\"]).to.include(b.notificationStatus));",
+                  "pm.collectionVariables.set(\"alertId\", b.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Zone over capacity -> same alert, CRITICAL",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{alertUrl}}/api/alerts/occupancy",
+              "host": [
+                "{{alertUrl}}"
+              ],
+              "path": [
+                "api",
+                "alerts",
+                "occupancy"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"venueId\": \"{{venueId}}\",\n  \"zoneId\": \"{{zoneId}}\",\n  \"occupancy\": 8500\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"one active alert per zone\", () => pm.expect(b.id).to.eql(pm.collectionVariables.get(\"alertId\")));",
+                  "pm.test(\"severity raised to CRITICAL\", () => pm.expect(b.severity).to.eql(\"CRITICAL\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown zone -> 404",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{alertUrl}}/api/alerts/occupancy",
+              "host": [
+                "{{alertUrl}}"
+              ],
+              "path": [
+                "api",
+                "alerts",
+                "occupancy"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"venueId\": \"{{venueId}}\",\n  \"zoneId\": \"00000000-0000-0000-0000-000000000000\",\n  \"occupancy\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Negative head count -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{alertUrl}}/api/alerts/occupancy",
+              "host": [
+                "{{alertUrl}}"
+              ],
+              "path": [
+                "api",
+                "alerts",
+                "occupancy"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"venueId\": \"{{venueId}}\",\n  \"zoneId\": \"{{zoneId}}\",\n  \"occupancy\": -5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Saga closed: notification SENT",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{alertUrl}}/api/alerts/{{alertId}}",
+              "host": [
+                "{{alertUrl}}"
+              ],
+              "path": [
+                "api",
+                "alerts",
+                "{{alertId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get(\"sagaAttempts\")) { setTimeout(() => {}, 1000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const attempts = Number(pm.collectionVariables.get(\"sagaAttempts\") || 0) + 1;",
+                  "const b = pm.response.code === 200 ? pm.response.json() : {};",
+                  "if (b.notificationStatus !== \"SENT\" && attempts < 90) {",
+                  "    pm.collectionVariables.set(\"sagaAttempts\", attempts);",
+                  "    pm.execution.setNextRequest(pm.info.requestName); // alert.created -> notification -> n8n -> notification.sent",
+                  "    return;",
+                  "}",
+                  "pm.collectionVariables.unset(\"sagaAttempts\");",
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"notification service answered notification.sent\", () => pm.expect(b.notificationStatus).to.eql(\"SENT\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delivery log shows the email as SENT",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{notificationUrl}}/api/notifications/deliveries?venueId={{venueId}}",
+              "host": [
+                "{{notificationUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "deliveries"
+              ],
+              "query": [
+                {
+                  "key": "venueId",
+                  "value": "{{venueId}}"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().find(x => x.alertId === pm.collectionVariables.get(\"alertId\"));",
+                  "pm.test(\"one delivery for the alert\", () => pm.expect(d).to.be.an(\"object\"));",
+                  "pm.test(\"SENT through one channel\", () => { pm.expect(d.status).to.eql(\"SENT\"); pm.expect(d.channels).to.eql(1); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "n8n WF1 received the alert",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{n8nUrl}}/webhook/alert-dispatch-log?venueId={{venueId}}",
+              "host": [
+                "{{n8nUrl}}"
+              ],
+              "path": [
+                "webhook",
+                "alert-dispatch-log"
+              ],
+              "query": [
+                {
+                  "key": "venueId",
+                  "value": "{{venueId}}"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().find(x => x.alertId === pm.collectionVariables.get(\"alertId\"));",
+                  "pm.test(\"dispatch logged once\", () => pm.expect(d).to.be.an(\"object\"));",
+                  "pm.test(\"recipient is the venue channel\", () => pm.expect(JSON.stringify(d.recipients)).to.include(\"security@crowdflow.local\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "OPERATOR acknowledges the alert",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{alertUrl}}/api/alerts/{{alertId}}/acknowledge",
+              "host": [
+                "{{alertUrl}}"
+              ],
+              "path": [
+                "api",
+                "alerts",
+                "{{alertId}}",
+                "acknowledge"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"ACKNOWLEDGED\", () => pm.expect(pm.response.json().status).to.eql(\"ACKNOWLEDGED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Acknowledge twice -> 409",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{alertUrl}}/api/alerts/{{alertId}}/acknowledge",
+              "host": [
+                "{{alertUrl}}"
+              ],
+              "path": [
+                "api",
+                "alerts",
+                "{{alertId}}",
+                "acknowledge"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resolve the alert",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{alertUrl}}/api/alerts/{{alertId}}/resolve",
+              "host": [
+                "{{alertUrl}}"
+              ],
+              "path": [
+                "api",
+                "alerts",
+                "{{alertId}}",
+                "resolve"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"RESOLVED\", () => pm.expect(pm.response.json().status).to.eql(\"RESOLVED\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "No active alerts left",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{alertUrl}}/api/alerts?venueId={{venueId}}",
+              "host": [
+                "{{alertUrl}}"
+              ],
+              "path": [
+                "api",
+                "alerts"
+              ],
+              "query": [
+                {
+                  "key": "venueId",
+                  "value": "{{venueId}}"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"empty\", () => pm.expect(pm.response.json()).to.eql([]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Alerts without token -> 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{alertUrl}}/api/alerts?venueId={{venueId}}",
+              "host": [
+                "{{alertUrl}}"
+              ],
+              "path": [
+                "api",
+                "alerts"
+              ],
+              "query": [
+                {
+                  "key": "venueId",
+                  "value": "{{venueId}}"
+                }
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "7. Cleanup",
       "description": "Deletes the demo venue (publishes VENUE_DELETED).",
       "item": [
@@ -2664,7 +3430,7 @@
                   "const attempts = Number(pm.collectionVariables.get(\"healthAttempts\") || 0) + 1;",
                   "const services = pm.response.code === 200 ? pm.response.json() : [];",
                   "const names = services.map(s => s.service);",
-                  "const allUp = [\"auth\", \"venue\", \"alert\"].every(n => services.some(s => s.service === n && s.status === \"UP\"));",
+                  "const allUp = [\"auth\", \"venue\", \"alert\", \"notification\"].every(n => services.some(s => s.service === n && s.status === \"UP\"));",
                   "if (!allUp && attempts < 45) {",
                   "    pm.collectionVariables.set(\"healthAttempts\", attempts);",
                   "    pm.execution.setNextRequest(pm.info.requestName); // try again",
@@ -2673,9 +3439,9 @@
                   "pm.collectionVariables.unset(\"healthAttempts\");",
                   "",
                   "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"auth, venue, alert are monitored\", () => pm.expect(names).to.include.members([\"auth\", \"venue\", \"alert\"]));",
+                  "pm.test(\"the four services are monitored\", () => pm.expect(names).to.include.members([\"auth\", \"venue\", \"alert\", \"notification\"]));",
                   "pm.test(\"the last check of every service is UP\", () => {",
-                  "    services.filter(s => [\"auth\", \"venue\", \"alert\"].includes(s.service)).forEach(s => {",
+                  "    services.filter(s => [\"auth\", \"venue\", \"alert\", \"notification\"].includes(s.service)).forEach(s => {",
                   "        pm.expect(s.status, s.service + \": \" + s.detail).to.eql(\"UP\");",
                   "        pm.expect(s.httpStatus).to.eql(200);",
                   "    });",
