@@ -50,6 +50,38 @@
               }
             }
           ]
+        },
+        {
+          "name": "venue health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/actuator/health",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"UP\", () => pm.expect(pm.response.json().status).to.eql(\"UP\"));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -1135,6 +1167,1505 @@
               }
             }
           ]
+        }
+      ]
+    },
+    {
+      "name": "3. Venues",
+      "description": "Venues. Reads: any role. Writes: ADMIN. Every write publishes a venue.changed event on Kafka.",
+      "item": [
+        {
+          "name": "Create venue",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Estadio Olimpico Atahualpa\",\n  \"address\": \"Av. 6 de Diciembre, Quito\",\n  \"capacity\": 35000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Venue saved\", () => { pm.expect(b.id).to.be.a(\"string\"); pm.expect(b.capacity).to.eql(35000); });",
+                  "pm.collectionVariables.set(\"venueId\", b.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List venues",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Contains the new venue\", () => pm.expect(pm.response.json().map(v => v.id)).to.include(pm.collectionVariables.get(\"venueId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get venue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Same id\", () => pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"venueId\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get unknown venue -> 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/00000000-0000-0000-0000-000000000000",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "00000000-0000-0000-0000-000000000000"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Error body is ProblemDetail\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create venue with capacity 0 -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Bad\",\n  \"address\": \"\",\n  \"capacity\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error body is ProblemDetail\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Zones",
+      "description": "Zones with capacity and alert threshold. alertOccupancy = ceil(capacity * threshold / 100). The sum of zone capacities cannot exceed the venue capacity.",
+      "item": [
+        {
+          "name": "Add zone",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/zones",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "zones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Tribuna Norte\",\n  \"capacity\": 8000,\n  \"alertThresholdPercent\": 85,\n  \"areaSquareMeters\": 4000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"maxDensity = 8000 / 4000 = 2\", () => pm.expect(b.maxDensity).to.eql(2));",
+                  "pm.test(\"alertOccupancy = ceil(8000*85/100)\", () => pm.expect(b.alertOccupancy).to.eql(6800));",
+                  "pm.collectionVariables.set(\"zoneId\", b.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Add second zone",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/zones",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "zones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Tribuna Sur\",\n  \"capacity\": 8000,\n  \"areaSquareMeters\": 4000,\n  \"alertThresholdPercent\": 85\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"zone2Id\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Zone without area -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/zones",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "zones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"No area\",\n  \"capacity\": 10,\n  \"alertThresholdPercent\": 80\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"ProblemDetail\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List zones",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/zones",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "zones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Two zones\", () => pm.expect(pm.response.json()).to.have.lengthOf(2));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get zone",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/zones/{{zoneId}}",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "zones",
+                "{{zoneId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Zone over venue capacity -> 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/zones",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "zones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Too big\",\n  \"capacity\": 30000,\n  \"alertThresholdPercent\": 80,\n  \"areaSquareMeters\": 15000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Error body is ProblemDetail\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Zone with threshold 150 -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/zones",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "zones"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Bad threshold\",\n  \"capacity\": 100,\n  \"alertThresholdPercent\": 150,\n  \"areaSquareMeters\": 50\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Error body is ProblemDetail\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Exits",
+      "description": "Exits belong to a zone of the same venue.",
+      "item": [
+        {
+          "name": "Add exit",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/exits",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "exits"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zoneId\": \"{{zoneId}}\",\n  \"name\": \"Puerta 3\",\n  \"capacityPerMinute\": 300\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Linked to the zone\", () => pm.expect(pm.response.json().zoneId).to.eql(pm.collectionVariables.get(\"zoneId\")));",
+                  "pm.test(\"Capacity in people per minute\", () => pm.expect(pm.response.json().capacityPerMinute).to.eql(300));",
+                  "pm.collectionVariables.set(\"exitId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List exits",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/exits",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "exits"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"One exit\", () => pm.expect(pm.response.json()).to.have.lengthOf(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Exit in unknown zone -> rejected",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/exits",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "exits"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"zoneId\": \"00000000-0000-0000-0000-000000000000\",\n  \"name\": \"Ghost\",\n  \"capacityPerMinute\": 100\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Rejected\", () => pm.expect(pm.response.code).to.be.oneOf([404, 422]));",
+                  "pm.test(\"Error body is ProblemDetail\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5b. Connections and route check",
+      "description": "RF-10: zones are connected as a graph and every zone must reach an exit.",
+      "item": [
+        {
+          "name": "Route check: second zone has no way out",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/route-check",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "route-check"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Not valid yet\", () => pm.expect(b.valid).to.be.false);",
+                  "pm.test(\"Tribuna Sur is trapped\", () => pm.expect(b.zonesWithoutExit).to.eql([pm.collectionVariables.get(\"zone2Id\")]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Connect the zones",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/connections",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "connections"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromZoneId\": \"{{zone2Id}}\",\n  \"toZoneId\": \"{{zoneId}}\",\n  \"distanceMeters\": 60,\n  \"widthMeters\": 4\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"connectionId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Same connection the other way -> 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/connections",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "connections"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromZoneId\": \"{{zoneId}}\",\n  \"toZoneId\": \"{{zone2Id}}\",\n  \"distanceMeters\": 60,\n  \"widthMeters\": 4\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"ProblemDetail\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Zone connected to itself -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/connections",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "connections"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromZoneId\": \"{{zoneId}}\",\n  \"toZoneId\": \"{{zoneId}}\",\n  \"distanceMeters\": 5,\n  \"widthMeters\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"ProblemDetail\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List connections",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/connections",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "connections"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"One connection\", () => pm.expect(pm.response.json()).to.have.lengthOf(1));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Route check: every zone reaches an exit",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}/route-check",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}",
+                "route-check"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Valid\", () => pm.expect(pm.response.json().valid).to.be.true);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "6. Roles (OPERATOR)",
+      "description": "A OPERATOR can read but not write. The venue service validates the auth token locally with the JWKS.",
+      "item": [
+        {
+          "name": "OPERATOR lists venues -> 200",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "OPERATOR creates venue -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operatorToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Nope\",\n  \"address\": \"\",\n  \"capacity\": 10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "No token -> 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tampered token -> 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}x",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "7. Cleanup",
+      "description": "Deletes the demo venue (publishes VENUE_DELETED).",
+      "item": [
+        {
+          "name": "Delete venue",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deleted venue -> 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{venueUrl}}/api/venues/{{venueId}}",
+              "host": [
+                "{{venueUrl}}"
+              ],
+              "path": [
+                "api",
+                "venues",
+                "{{venueId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "8. Automation (n8n)",
+      "description": "n8n works asynchronously, so each request here is repeated (once per second) until the result shows up: the six venue events in the audit log (WF2), the OPERATOR created in folder 2 in the onboarding log (WF3) and a health check of every service (WF4, runs every minute).",
+      "item": [
+        {
+          "name": "n8n wrote all events of the venue to the audit log",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Wait a little between retries: processing is asynchronous.",
+                  "if (pm.collectionVariables.get(\"auditAttempts\")) { setTimeout(() => {}, 1000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expected = [\"VENUE_CREATED\", \"ZONE_ADDED\", \"EXIT_ADDED\", \"CONNECTION_ADDED\", \"VENUE_DELETED\"];\nconst expectedCount = 6; // two zones",
+                  "const attempts = Number(pm.collectionVariables.get(\"auditAttempts\") || 0) + 1;",
+                  "const events = pm.response.code === 200 ? pm.response.json() : [];",
+                  "const types = events.map(e => e.type);",
+                  "const done = expected.every(t => types.includes(t));",
+                  "",
+                  "if (!done && attempts < 20) {",
+                  "    pm.collectionVariables.set(\"auditAttempts\", attempts);",
+                  "    pm.execution.setNextRequest(pm.info.requestName); // try again",
+                  "    return;",
+                  "}",
+                  "pm.collectionVariables.unset(\"auditAttempts\");",
+                  "",
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"every event type was processed\", () => pm.expect(types).to.include.members(expected));",
+                  "pm.test(\"each event was processed once (duplicates ignored)\", () => {",
+                  "    const ids = events.map(e => e.eventId);",
+                  "    pm.expect(new Set(ids).size).to.eql(ids.length);",
+                  "    pm.expect(events.length).to.eql(expectedCount);",
+                  "});",
+                  "pm.test(\"every entry belongs to this venue and has a summary\", () => {",
+                  "    events.forEach(e => {",
+                  "        pm.expect(e.venueId).to.eql(pm.collectionVariables.get(\"venueId\"));",
+                  "        pm.expect(e.summary).to.be.a(\"string\").and.not.empty;",
+                  "    });",
+                  "});",
+                  "pm.test(\"zone summary carries the alert threshold\", () => {",
+                  "    const zone = events.find(e => e.type === \"ZONE_ADDED\");",
+                  "    pm.expect(zone.summary).to.match(/alert at [0-9]+%/);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{n8nUrl}}/webhook/venue-audit?venueId={{venueId}}",
+              "host": [
+                "{{n8nUrl}}"
+              ],
+              "path": [
+                "webhook",
+                "venue-audit"
+              ],
+              "query": [
+                {
+                  "key": "venueId",
+                  "value": "{{venueId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "n8n onboarded the new OPERATOR user (WF3)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Wait a little between retries: processing is asynchronous.",
+                  "if (pm.collectionVariables.get(\"onboardingAttempts\")) { setTimeout(() => {}, 1000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const attempts = Number(pm.collectionVariables.get(\"onboardingAttempts\") || 0) + 1;",
+                  "const users = pm.response.code === 200 ? pm.response.json() : [];",
+                  "if (users.length === 0 && attempts < 30) {",
+                  "    pm.collectionVariables.set(\"onboardingAttempts\", attempts);",
+                  "    pm.execution.setNextRequest(pm.info.requestName); // try again",
+                  "    return;",
+                  "}",
+                  "pm.collectionVariables.unset(\"onboardingAttempts\");",
+                  "",
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"the user created by the Super Admin was onboarded once\", () => {",
+                  "    pm.expect(users).to.have.lengthOf(1);",
+                  "    pm.expect(users[0].email).to.eql(pm.collectionVariables.get(\"operatorEmail\"));",
+                  "    pm.expect(users[0].roles).to.eql(\"EMERGENCY_OPERATOR\");",
+                  "});",
+                  "pm.test(\"a welcome message was prepared\", () => {",
+                  "    pm.expect(users[0].welcomeMessage).to.include(\"Welcome to CrowdFlow\").and.include(users[0].email);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{n8nUrl}}/webhook/user-onboarding?email={{operatorEmail}}",
+              "host": [
+                "{{n8nUrl}}"
+              ],
+              "path": [
+                "webhook",
+                "user-onboarding"
+              ],
+              "query": [
+                {
+                  "key": "email",
+                  "value": "{{operatorEmail}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "n8n health monitor checked every service (WF4)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// The schedule runs once a minute: wait between retries.",
+                  "if (pm.collectionVariables.get(\"healthAttempts\")) { setTimeout(() => {}, 2000); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const attempts = Number(pm.collectionVariables.get(\"healthAttempts\") || 0) + 1;",
+                  "const services = pm.response.code === 200 ? pm.response.json() : [];",
+                  "const names = services.map(s => s.service);",
+                  "const allUp = [\"auth\", \"venue\"].every(n => services.some(s => s.service === n && s.status === \"UP\"));",
+                  "if (!allUp && attempts < 45) {",
+                  "    pm.collectionVariables.set(\"healthAttempts\", attempts);",
+                  "    pm.execution.setNextRequest(pm.info.requestName); // try again",
+                  "    return;",
+                  "}",
+                  "pm.collectionVariables.unset(\"healthAttempts\");",
+                  "",
+                  "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"auth, venue are monitored\", () => pm.expect(names).to.include.members([\"auth\", \"venue\"]));",
+                  "pm.test(\"the last check of every service is UP\", () => {",
+                  "    services.filter(s => [\"auth\", \"venue\"].includes(s.service)).forEach(s => {",
+                  "        pm.expect(s.status, s.service + \": \" + s.detail).to.eql(\"UP\");",
+                  "        pm.expect(s.httpStatus).to.eql(200);",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{n8nUrl}}/webhook/service-health",
+              "host": [
+                "{{n8nUrl}}"
+              ],
+              "path": [
+                "webhook",
+                "service-health"
+              ]
+            }
+          }
         }
       ]
     }
