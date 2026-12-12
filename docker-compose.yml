@@ -77,5 +77,71 @@ services:
       kafka:
         condition: service_healthy
 
+  venue:
+    build:
+      context: ./services
+      dockerfile: venue/Dockerfile
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/venue
+      DB_USER: crowdflow
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-crowdflow}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AUTH_JWKS_URI: http://auth:8081/.well-known/jwks.json
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+
+  # DynamoDB Local for the alert service (DynamoDB in AWS).
+  n8n-import:
+    image: n8nio/n8n:2.48.4
+    environment: &n8n-env
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?set N8N_ENCRYPTION_KEY in .env}
+      GENERIC_TIMEZONE: America/Guayaquil
+      TZ: America/Guayaquil
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false" # plain HTTP on localhost
+      KAFKA_BROKERS: kafka:9092
+      AUDIT_DB_HOST: postgres
+      AUDIT_DB_PORT: 5432
+      AUDIT_DB_NAME: automation
+      AUDIT_DB_USER: crowdflow
+      AUDIT_DB_PASSWORD: ${POSTGRES_PASSWORD:-crowdflow}
+      AUTH_HEALTH_URL: http://auth:8081/actuator/health
+      VENUE_HEALTH_URL: http://venue:8082/actuator/health
+      ALERT_HEALTH_URL: http://alert:8084/actuator/health
+      NOTIFICATION_HEALTH_URL: http://notification:8085/actuator/health
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./automation/n8n/workflows:/workflows:ro
+      - ./automation/n8n/import.sh:/import.sh:ro
+    entrypoint: ["sh", "/import.sh"]
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+
+  n8n:
+    image: n8nio/n8n:2.48.4
+    environment: *n8n-env
+    ports:
+      - "5678:5678"
+    volumes:
+      - n8n-data:/home/node/.n8n
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5678/healthz/readiness || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      n8n-import:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+
 volumes:
   postgres-data:
+  n8n-data:
