@@ -1,0 +1,17 @@
+# Reviewed HIGH findings with no fix inside their major version. None of them ships to users:
+# they are build tools of the desktop and mobile apps, or a code path the web app does not use.
+# Review again when the next major version can be adopted.
+
+# image-size 1.x (React Native CLI, dev server only): DoS with a crafted image. Fixed in 2.x, which
+# changed the API the CLI calls.
+CVE-2025-71329
+CVE-2025-71330
+
+# react-router 6.x: open redirect in the framework/SSR mode. The web app is a client-side SPA with
+# declarative routes only. Fixed in 7.x (a new major).
+CVE-2026-139998
+
+# tar 6.2.1 (gzip bomb denial of service). Only the Expo CLI uses it, at build time, to unpack its own
+# native project template (expo prebuild); it never reads user input and is not shipped in any app.
+# The fixed tar 7 breaks expo prebuild (no CommonJS default export), so the Android APK cannot be built.
+CVE-2026-59873
