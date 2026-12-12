@@ -1,0 +1,62 @@
+{
+  "id": "CfHealthApi00001",
+  "name": "WF4 Health monitor API",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  },
+  "nodes": [
+    {
+      "id": "9c4a4f61-0006-4d60-9d06-000000000001",
+      "name": "GET /webhook/service-health",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "7e1c2b3a-4d5e-4f60-8a9b-0c1d2e3f4a05",
+      "notes": "Latest check of each service and how many of the last hour failed.",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "service-health",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "9c4a4f61-0006-4d60-9d06-000000000002",
+      "name": "Read health log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [260, 300],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT coalesce(json_agg(json_build_object(\n         'service', latest.service, 'status', latest.status, 'checkedAt', latest.checked_at,\n         'httpStatus', latest.http_status, 'detail', latest.detail,\n         'downInLastHour', (SELECT count(*) FROM service_health h\n                            WHERE h.service = latest.service AND h.status = 'DOWN'\n                              AND h.checked_at > now() - interval '1 hour'))\n         ORDER BY latest.service), '[]'::json) AS services\nFROM (SELECT DISTINCT ON (service) service, status, checked_at, http_status, detail\n      FROM service_health ORDER BY service, checked_at DESC) AS latest;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": { "id": "CfPostgresAudit1", "name": "CrowdFlow audit database" }
+      }
+    },
+    {
+      "id": "9c4a4f61-0006-4d60-9d06-000000000003",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [520, 300],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.services) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "GET /webhook/service-health": {
+      "main": [[{ "node": "Read health log", "type": "main", "index": 0 }]]
+    },
+    "Read health log": {
+      "main": [[{ "node": "Respond", "type": "main", "index": 0 }]]
+    }
+  },
+  "pinData": {}
+}

@@ -1,0 +1,64 @@
+{
+  "id": "CfVenueAudit0001",
+  "name": "Venue audit API",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  },
+  "nodes": [
+    {
+      "id": "7a2e2d4f-0002-4b20-9b02-000000000001",
+      "name": "GET /webhook/venue-audit",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "5d0c7a52-3f7e-4f5e-9a3b-6c1f0e2a9b01",
+      "notes": "Read-only view of the audit log. Optional query parameter: venueId.",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "venue-audit",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "7a2e2d4f-0002-4b20-9b02-000000000002",
+      "name": "Read audit log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [260, 300],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT coalesce(json_agg(json_build_object(\n         'eventId', event_id, 'type', event_type, 'venueId', venue_id,\n         'occurredAt', occurred_at, 'receivedAt', received_at, 'summary', summary)\n         ORDER BY occurred_at, received_at), '[]'::json) AS events\nFROM venue_event_audit\nWHERE $1 = '' OR venue_id::text = $1;",
+        "options": {
+          "queryReplacement": "={{ $json.query.venueId ?? '' }}"
+        }
+      },
+      "credentials": {
+        "postgres": { "id": "CfPostgresAudit1", "name": "CrowdFlow audit database" }
+      }
+    },
+    {
+      "id": "7a2e2d4f-0002-4b20-9b02-000000000003",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [520, 300],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.events) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "GET /webhook/venue-audit": {
+      "main": [[{ "node": "Read audit log", "type": "main", "index": 0 }]]
+    },
+    "Read audit log": {
+      "main": [[{ "node": "Respond", "type": "main", "index": 0 }]]
+    }
+  },
+  "pinData": {}
+}
