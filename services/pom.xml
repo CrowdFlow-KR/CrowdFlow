@@ -30,6 +30,7 @@
     <modules>
         <module>platform-common</module>
         <module>auth</module>
+        <module>venue</module>
     </modules>
 
     <properties>
