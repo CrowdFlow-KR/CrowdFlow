@@ -96,6 +96,30 @@ services:
         condition: service_healthy
 
   # DynamoDB Local for the alert service (DynamoDB in AWS).
+  dynamodb:
+    image: amazon/dynamodb-local:2.5.3
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+    ports:
+      - "8000:8000"
+
+  alert:
+    build:
+      context: ./services
+      dockerfile: alert/Dockerfile
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AUTH_JWKS_URI: http://auth:8081/.well-known/jwks.json
+      VENUE_URL: http://venue:8082
+      DYNAMODB_ENDPOINT: http://dynamodb:8000
+      DYNAMODB_CREATE_TABLES: "true"
+    ports:
+      - "8084:8084"
+    depends_on:
+      dynamodb:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+
   n8n-import:
     image: n8nio/n8n:2.48.4
     environment: &n8n-env
