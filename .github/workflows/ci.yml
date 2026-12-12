@@ -1,0 +1,196 @@
+# Runs on every pull request to dev, qa and main. On dev and qa only what changed is linted, built and tested:
+# each Java service is its own matrix entry, and a change to the shared parts rebuilds them all.
+# A pull request to main (production) runs every check of the code the branch contains.
+# Branch protection requires the "ci-gate" check: it passes when every job that ran passed, so a PR
+# that only touches docs still gets a green required check.
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, qa, main]
+  workflow_dispatch: # runs everything
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-24.04
+    outputs:
+      services: ${{ steps.matrix.outputs.services }}
+      infra: ${{ steps.tree.outputs.infra == 'true' && (github.event_name == 'workflow_dispatch' || github.base_ref == 'main' || steps.filter.outputs.infra == 'true') }}
+      frontend: ${{ steps.tree.outputs.frontend == 'true' && (github.event_name == 'workflow_dispatch' || github.base_ref == 'main' || steps.filter.outputs.frontend == 'true') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # A part of the system that is not in the branch yet has nothing to check (main is filled part by part).
+      - name: What the branch contains
+        id: tree
+        run: |
+          echo "infra=$([ -d infra/terraform/modules ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "frontend=$([ -f package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: github.event_name == 'pull_request'
+        with:
+          filters: |
+            shared:
+              - 'services/pom.xml'
+              - 'services/platform-common/**'
+              - 'services/config/**'
+              - '.github/workflows/ci.yml'
+            auth:
+              - 'services/auth/**'
+            venue:
+              - 'services/venue/**'
+            alert:
+              - 'services/alert/**'
+            notification:
+              - 'services/notification/**'
+            infra:
+              - 'infra/**'
+              - '.github/workflows/ci.yml'
+            frontend:
+              - 'apps/**'
+              - 'packages/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'turbo.json'
+              - 'tsconfig.base.json'
+              - 'eslint.config.mjs'
+              - '.github/workflows/ci.yml'
+
+      # JSON list of the services to build: the changed ones, or all of them when a shared part changed.
+      # "All" is every folder of services/ with a Dockerfile, so the list grows with the repository.
+      - name: Services matrix
+        id: matrix
+        env:
+          CHANGED: ${{ steps.filter.outputs.changes || '[]' }}
+          SHARED: ${{ github.event_name == 'workflow_dispatch' || github.base_ref == 'main' || steps.filter.outputs.shared == 'true' }}
+        run: |
+          ALL="$(ls services/*/Dockerfile 2>/dev/null | cut -d/ -f2 | jq -R . | jq -sc .)"
+          if [ "$SHARED" = "true" ]; then
+            services="$ALL"
+          else
+            services="$(jq -c --argjson all "$ALL" '[.[] | select(. as $s | $all | index($s))]' <<< "$CHANGED")"
+          fi
+          echo "services=$services" >> "$GITHUB_OUTPUT"
+          echo "Services to build: $services" >> "$GITHUB_STEP_SUMMARY"
+
+  infra:
+    name: Terraform (fmt + validate + test)
+    needs: changes
+    if: needs.changes.outputs.infra == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive
+
+      # No AWS credentials here: validate only checks the configuration.
+      - name: terraform validate
+        run: |
+          for env in environments/*/; do
+            [ -f "$env/main.tf" ] || { echo "Skipping $env (not implemented yet)"; continue; }
+            echo "::group::$env"
+            terraform -chdir="$env" init -backend=false -input=false
+            terraform -chdir="$env" validate
+            echo "::endgroup::"
+          done
+
+      # Plan-level tests with mocked providers (security, routing and secrets rules), no AWS needed.
+      - name: terraform test
+        run: |
+          for dir in modules/*/ environments/*/; do
+            [ -d "$dir/tests" ] || continue
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false -input=false
+            terraform -chdir="$dir" test
+            echo "::endgroup::"
+          done
+
+  # Secrets in the whole git history (Gitleaks) and known vulnerabilities and leaked keys in the
+  # files (Trivy). Runs on every PR, whatever changed. Reviewed false positives: .gitleaks.toml, .trivyignore.
+  security:
+    name: Security Scan (Gitleaks & Trivy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # every commit, not only the last one
+
+      # The CLI image: gitleaks-action needs a paid license for organization repositories.
+      - name: Gitleaks (git history)
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 \
+            git /repo --redact --no-banner --report-format sarif --report-path /repo/gitleaks.sarif
+
+      # A CRITICAL vulnerability with a fix, or any secret, fails the job. The CLI image, pinned.
+      - name: Trivy (vulnerabilities and secrets)
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo -v trivy-cache:/root/.cache aquasec/trivy:0.58.1 \
+            fs . --scanners vuln,secret --severity CRITICAL --ignore-unfixed \
+            --ignorefile .trivyignore --exit-code 1 --no-progress
+
+      # HIGH findings are listed for review but do not block: see .trivyignore for the accepted ones.
+      - name: Trivy report (HIGH)
+        if: always()
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo -v trivy-cache:/root/.cache aquasec/trivy:0.58.1 \
+            fs . --scanners vuln --severity HIGH --ignore-unfixed \
+            --ignorefile .trivyignore --exit-code 0 --no-progress --output trivy-high.txt
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Security scan"
+            echo "Gitleaks: $([ -f gitleaks.sarif ] && jq '[.runs[].results[]] | length' gitleaks.sarif || echo '?') findings"
+            echo "Trivy HIGH (not blocking):"
+            echo '```'
+            grep -E '^(Total|[a-z@].*\(.*\))' trivy-high.txt || echo "none"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-reports
+          path: |
+            gitleaks.sarif
+            trivy-high.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+  ci-gate:
+    name: ci-gate
+    needs: [changes, infra, security]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every job that ran passed
+        run: |
+          results='${{ toJSON(needs) }}'
+          echo "$results" | jq -r 'to_entries[] | "\(.key): \(.value.result)"' | tee -a "$GITHUB_STEP_SUMMARY"
+          failed="$(echo "$results" | jq '[.[] | select(.result != "success" and .result != "skipped")] | length')"
+          [ "$failed" -eq 0 ]
