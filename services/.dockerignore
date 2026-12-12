@@ -1,0 +1,4 @@
+# Build context for the service images is this folder (they inherit services/pom.xml).
+**/target/
+**/.idea/
+**/*.iml
