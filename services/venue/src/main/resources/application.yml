@@ -1,0 +1,48 @@
+server:
+  port: ${PORT:8082}
+  shutdown: graceful
+
+spring:
+  application:
+    name: venue
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/venue}
+    username: ${DB_USER:crowdflow}
+    password: ${DB_PASSWORD:crowdflow}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate # schema is owned by Flyway
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+
+crowdflow:
+  security:
+    jwks-uri: ${AUTH_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    issuer: ${JWT_ISSUER:crowdflow-auth}
+    # Web (Vite dev and preview), desktop (Electron) and the deployed web origins.
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173,app://crowdflow,https://localhost,capacitor://localhost}
+  topics:
+    venue-changed: venue.changed
+  outbox:
+    poll-interval: PT2S
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
