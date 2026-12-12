@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "CrowdFlow",
+    "slug": "crowdflow",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "scheme": "crowdflow",
+    "newArchEnabled": true,
+    "android": {
+      "package": "ec.edu.uce.crowdflow",
+      "adaptiveIcon": { "backgroundColor": "#0f766e" }
+    },
+    "ios": {
+      "bundleIdentifier": "ec.edu.uce.crowdflow",
+      "supportsTablet": true
+    },
+    "plugins": ["expo-secure-store"]
+  }
+}
