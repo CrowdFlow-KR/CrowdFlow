@@ -200,6 +200,40 @@ jobs:
             echo "::endgroup::"
           done
 
+  frontend:
+    name: Frontend (lint + typecheck + unit tests + build)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1' # the desktop build only needs the Electron types
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4 # version from "packageManager" in package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Turborepo runs each task in dependency order and only for the packages that changed
+      # (and the ones that depend on them); unchanged packages come from the cache.
+      - run: pnpm turbo run lint typecheck test build
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: |
+            packages/*/coverage/
+            apps/mobile/coverage/
+          retention-days: 14
+
   # Secrets in the whole git history (Gitleaks) and known vulnerabilities and leaked keys in the
   # files (Trivy). Runs on every PR, whatever changed. Reviewed false positives: .gitleaks.toml, .trivyignore.
   security:
@@ -257,7 +291,7 @@ jobs:
 
   ci-gate:
     name: ci-gate
-    needs: [changes, lint-services, services, infra, security]
+    needs: [changes, lint-services, services, infra, frontend, security]
     if: always()
     runs-on: ubuntu-24.04
     steps:
