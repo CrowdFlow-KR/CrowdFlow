@@ -1,0 +1,69 @@
+server:
+  port: ${PORT:8084}
+  shutdown: graceful
+
+spring:
+  application:
+    name: alert
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+
+crowdflow:
+  security:
+    jwks-uri: ${AUTH_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    issuer: ${JWT_ISSUER:crowdflow-auth}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:4173,app://crowdflow,https://localhost,capacitor://localhost}
+  venue:
+    base-url: ${VENUE_URL:http://localhost:8082}
+    timeout: PT2S
+  topics:
+    alert-created: alert.created
+    notification-sent: notification.sent
+    notification-failed: notification.failed
+  dynamodb:
+    region: ${AWS_REGION:us-east-1}
+    endpoint: ${DYNAMODB_ENDPOINT:}
+    create-tables: ${DYNAMODB_CREATE_TABLES:false}
+    alerts-table: ${ALERTS_TABLE:crowdflow-alerts}
+
+# ADR-14: venue lookups. 3 attempts 200 ms apart; the breaker opens when half of the last 10 calls
+# fail and lets trial calls through after 15 s. Its state is at /actuator/circuitbreakers (it is
+# kept out of /actuator/health so an open breaker never makes ECS replace a healthy task).
+resilience4j:
+  retry:
+    instances:
+      venue:
+        max-attempts: 3
+        wait-duration: 200ms
+        ignore-exceptions:
+          - ec.edu.uce.crowdflow.alert.domain.exception.NotFoundException
+  circuitbreaker:
+    instances:
+      venue:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 15s
+        permitted-number-of-calls-in-half-open-state: 2
+        ignore-exceptions:
+          - ec.edu.uce.crowdflow.alert.domain.exception.NotFoundException
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,circuitbreakers
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
