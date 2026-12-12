@@ -1,0 +1,65 @@
+{
+  "id": "CfAlertDispatch1",
+  "name": "WF1 Alert dispatch",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  },
+  "nodes": [
+    {
+      "id": "a1d15a70-0001-4a10-9a01-000000000001",
+      "name": "POST /webhook/alert-dispatch",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "5c1d7e2f-3a4b-4c5d-8e6f-7a8b9c0d1e21",
+      "notes": "Called by the notification service (saga step 2) with alertId, venueId, title, body, severity and channels.",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "alert-dispatch",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "a1d15a70-0001-4a10-9a01-000000000002",
+      "name": "Write dispatch log",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [260, 300],
+      "notes": "The outbox of the email step: an SMTP node reads from here once the mail account is configured.",
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO alert_dispatch (alert_id, venue_id, severity, title, body, recipients)\nSELECT (b->>'alertId')::uuid, (b->>'venueId')::uuid, b->>'severity', left(b->>'title', 200), b->>'body',\n       coalesce(b->'channels', '[]'::jsonb)\nFROM (SELECT $1::jsonb AS b) AS input\nON CONFLICT (alert_id) DO NOTHING\nRETURNING alert_id;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify($json.body) }}"
+        }
+      },
+      "credentials": {
+        "postgres": { "id": "CfPostgresAudit1", "name": "CrowdFlow audit database" }
+      }
+    },
+    {
+      "id": "a1d15a70-0001-4a10-9a01-000000000003",
+      "name": "Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [520, 300],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ accepted: true }) }}",
+        "options": { "responseCode": 202 }
+      }
+    }
+  ],
+  "connections": {
+    "POST /webhook/alert-dispatch": {
+      "main": [[{ "node": "Write dispatch log", "type": "main", "index": 0 }]]
+    },
+    "Write dispatch log": {
+      "main": [[{ "node": "Accepted", "type": "main", "index": 0 }]]
+    }
+  },
+  "pinData": {}
+}
