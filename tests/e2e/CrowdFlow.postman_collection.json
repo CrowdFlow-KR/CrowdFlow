@@ -82,6 +82,38 @@
               }
             }
           ]
+        },
+        {
+          "name": "alert health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{alertUrl}}/actuator/health",
+              "host": [
+                "{{alertUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"UP\", () => pm.expect(pm.response.json().status).to.eql(\"UP\"));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -2632,7 +2664,7 @@
                   "const attempts = Number(pm.collectionVariables.get(\"healthAttempts\") || 0) + 1;",
                   "const services = pm.response.code === 200 ? pm.response.json() : [];",
                   "const names = services.map(s => s.service);",
-                  "const allUp = [\"auth\", \"venue\"].every(n => services.some(s => s.service === n && s.status === \"UP\"));",
+                  "const allUp = [\"auth\", \"venue\", \"alert\"].every(n => services.some(s => s.service === n && s.status === \"UP\"));",
                   "if (!allUp && attempts < 45) {",
                   "    pm.collectionVariables.set(\"healthAttempts\", attempts);",
                   "    pm.execution.setNextRequest(pm.info.requestName); // try again",
@@ -2641,9 +2673,9 @@
                   "pm.collectionVariables.unset(\"healthAttempts\");",
                   "",
                   "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"auth, venue are monitored\", () => pm.expect(names).to.include.members([\"auth\", \"venue\"]));",
+                  "pm.test(\"auth, venue, alert are monitored\", () => pm.expect(names).to.include.members([\"auth\", \"venue\", \"alert\"]));",
                   "pm.test(\"the last check of every service is UP\", () => {",
-                  "    services.filter(s => [\"auth\", \"venue\"].includes(s.service)).forEach(s => {",
+                  "    services.filter(s => [\"auth\", \"venue\", \"alert\"].includes(s.service)).forEach(s => {",
                   "        pm.expect(s.status, s.service + \": \" + s.detail).to.eql(\"UP\");",
                   "        pm.expect(s.httpStatus).to.eql(200);",
                   "    });",
