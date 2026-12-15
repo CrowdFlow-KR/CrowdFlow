@@ -135,6 +135,15 @@ jobs:
       - name: mvn verify
         run: mvn -B -ntp -s config/maven-settings.xml -pl ${{ matrix.service }} -am verify
 
+      - name: Test results
+        if: always()
+        working-directory: .
+        run: |
+          node .github/scripts/test-summary.mjs "${{ matrix.service }}: unit tests (Surefire)" \
+            services/platform-common/target/surefire-reports/*.xml services/${{ matrix.service }}/target/surefire-reports/*.xml
+          node .github/scripts/test-summary.mjs "${{ matrix.service }}: functional tests (Failsafe + Testcontainers)" \
+            services/${{ matrix.service }}/target/failsafe-reports/TEST-*.xml
+
       - name: Coverage summary
         if: always()
         run: |
@@ -190,13 +199,29 @@ jobs:
       # Plan-level tests with mocked providers (security, routing and secrets rules), no AWS needed.
       - name: terraform test
         run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/tftest"
           for dir in modules/*/ environments/*/; do
             [ -d "$dir/tests" ] || continue
             echo "::group::$dir"
             terraform -chdir="$dir" init -backend=false -input=false
-            terraform -chdir="$dir" test
+            terraform -chdir="$dir" test -no-color | tee "$RUNNER_TEMP/tftest/tftest-$(basename "$dir").txt"
             echo "::endgroup::"
           done
+
+      - name: Test results
+        if: always()
+        working-directory: .
+        run: node .github/scripts/test-summary.mjs "Terraform tests (plan level, mocked providers)" "$RUNNER_TEMP"/tftest/*.txt
+
+      - name: Upload test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-test-output
+          path: ${{ runner.temp }}/tftest/
+          if-no-files-found: ignore
+          retention-days: 14
 
   frontend:
     name: Frontend (lint + typecheck + unit tests + build)
@@ -221,6 +246,10 @@ jobs:
       # Turborepo runs each task in dependency order and only for the packages that changed
       # (and the ones that depend on them); unchanged packages come from the cache.
       - run: pnpm turbo run lint typecheck test build
+
+      - name: Test results
+        if: always()
+        run: node .github/scripts/test-summary.mjs "Frontend unit tests (Vitest + Jest)" packages/*/coverage/junit.xml apps/mobile/coverage/jest-results.json
 
       - name: Upload coverage
         if: always()
