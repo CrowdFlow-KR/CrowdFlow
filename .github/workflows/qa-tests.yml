@@ -58,6 +58,10 @@ jobs:
             --env-var "adminPassword=$ADMIN_PASSWORD" \
             --reporters cli,junit --reporter-junit-export results/newman.xml
 
+      - name: E2E test results
+        if: steps.stack.outputs.ready == 'true' && !cancelled()
+        run: node .github/scripts/test-summary.mjs "E2E tests (Newman, one suite per request)" tests/e2e/results/newman.xml
+
       - name: Load test, venue reads (k6)
         if: steps.stack.outputs.ready == 'true'
         run: |
@@ -180,6 +184,10 @@ jobs:
         run: pnpm --filter @crowdflow/web run e2e
         env:
           ADMIN_EMAIL: admin@crowdflow.local
+
+      - name: Browser test results
+        if: steps.stack.outputs.ready == 'true' && !cancelled()
+        run: node .github/scripts/test-summary.mjs "Browser E2E tests (Playwright)" apps/web/e2e-report/junit.xml
 
       - name: Service logs
         if: steps.stack.outputs.ready == 'true' && (failure())
