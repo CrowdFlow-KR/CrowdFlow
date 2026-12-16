@@ -1,8 +1,10 @@
-# Runs on every pull request to dev, qa and main. On dev and qa only what changed is linted, built and tested:
-# each Java service is its own matrix entry, and a change to the shared parts rebuilds them all.
+# Runs on every pull request to dev, qa and main. On dev and qa only what changed is linted, built and tested,
+# and a change to the shared parts rebuilds every service.
 # A pull request to main (production) runs every check of the code the branch contains.
-# Branch protection requires the "ci-gate" check: it passes when every job that ran passed, so a PR
-# that only touches docs still gets a green required check.
+# Each kind of test is one check on the pull request: "Unit tests" (Surefire + Vitest/Jest) and
+# "Functional tests" (Failsafe + Testcontainers) here, "E2E tests" and "Load tests" in qa-tests.yml.
+# They always run; with nothing to test they pass with a notice, so the four checks are always there.
+# "ci-gate" passes when every job of this file that ran passed.
 name: CI
 
 on:
@@ -86,6 +88,184 @@ jobs:
           echo "services=$services" >> "$GITHUB_OUTPUT"
           echo "Services to build: $services" >> "$GITHUB_STEP_SUMMARY"
 
+  # *Test.java (Surefire) of every changed service and platform-common, and the frontend unit tests
+  # (Vitest + Jest). The JaCoCo data is handed to "Functional tests", which checks the coverage of both.
+  unit-tests:
+    name: Unit tests
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SERVICES: ${{ needs.changes.outputs.services }}
+      FRONTEND: ${{ needs.changes.outputs.frontend }}
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1' # the desktop build only needs the Electron types
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Anything to test?
+        if: env.SERVICES == '[]' && env.FRONTEND != 'true'
+        run: |
+          echo "No service or frontend changes in this pull request: no unit tests to run." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-java@v4
+        if: env.SERVICES != '[]'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: services/**/pom.xml
+
+      # -am also builds and tests platform-common, which every service depends on.
+      - name: Services (Surefire)
+        id: services
+        if: env.SERVICES != '[]'
+        working-directory: services
+        run: mvn -B -ntp -s config/maven-settings.xml -pl "$(jq -r 'join(",")' <<< "$SERVICES")" -am test
+
+      - name: Service test results
+        if: env.SERVICES != '[]' && !cancelled()
+        run: |
+          for s in platform-common $(jq -r '.[]' <<< "$SERVICES"); do
+            node .github/scripts/test-summary.mjs "$s: unit tests (Surefire)" services/$s/target/surefire-reports/*.xml
+          done
+
+      # !cancelled(): the frontend tests run even when a service test failed, so both results show.
+      - uses: pnpm/action-setup@v4 # version from "packageManager" in package.json
+        if: env.FRONTEND == 'true' && !cancelled()
+
+      - uses: actions/setup-node@v4
+        if: env.FRONTEND == 'true' && !cancelled()
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Frontend (Vitest + Jest)
+        if: env.FRONTEND == 'true' && !cancelled()
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm turbo run test
+
+      - name: Frontend test results
+        if: env.FRONTEND == 'true' && !cancelled()
+        run: node .github/scripts/test-summary.mjs "Frontend unit tests (Vitest + Jest)" packages/*/coverage/junit.xml apps/mobile/coverage/jest-results.json
+
+      - name: Collect JaCoCo data
+        if: env.SERVICES != '[]' && !cancelled()
+        run: |
+          mkdir -p "$RUNNER_TEMP/jacoco"
+          for f in services/*/target/jacoco.exec; do
+            [ -f "$f" ] && cp "$f" "$RUNNER_TEMP/jacoco/$(cut -d/ -f2 <<< "$f").exec"
+          done
+
+      - name: Upload JaCoCo data
+        if: env.SERVICES != '[]' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-jacoco-data
+          path: ${{ runner.temp }}/jacoco/
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Upload reports
+        if: ${{ !cancelled() && (env.SERVICES != '[]' || env.FRONTEND == 'true') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: |
+            services/*/target/surefire-reports/
+            packages/*/coverage/
+            apps/mobile/coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # *IT.java (Failsafe + Testcontainers) of every changed service. Surefire is not run again: the unit
+  # coverage comes from the "Unit tests" job, so JaCoCo checks the 70 % line coverage of
+  # application + domain over unit + functional tests together.
+  functional-tests:
+    name: Functional tests
+    needs: [changes, unit-tests]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SERVICES: ${{ needs.changes.outputs.services }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Anything to test?
+        if: env.SERVICES == '[]'
+        run: |
+          echo "No service changes in this pull request: no functional tests to run." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-java@v4
+        if: env.SERVICES != '[]'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: services/**/pom.xml
+
+      - name: Unit test coverage data
+        if: env.SERVICES != '[]'
+        continue-on-error: true # without it the coverage check counts the functional tests only
+        uses: actions/download-artifact@v4
+        with:
+          name: unit-jacoco-data
+          path: ${{ runner.temp }}/jacoco
+
+      # JaCoCo appends to target/jacoco.exec, so the functional coverage adds to the unit one.
+      - name: Restore unit coverage
+        if: env.SERVICES != '[]'
+        run: |
+          for f in "$RUNNER_TEMP"/jacoco/*.exec; do
+            [ -f "$f" ] || continue
+            m="$(basename "$f" .exec)"
+            mkdir -p "services/$m/target" && cp "$f" "services/$m/target/jacoco.exec"
+          done
+
+      # -Dtest=NONE skips Surefire (already run); Failsafe reads it.test, so every *IT still runs.
+      - name: Services (Failsafe + Testcontainers + JaCoCo)
+        if: env.SERVICES != '[]'
+        working-directory: services
+        run: |
+          mvn -B -ntp -s config/maven-settings.xml -pl "$(jq -r 'join(",")' <<< "$SERVICES")" -am verify \
+            -Dtest=NONE -Dsurefire.failIfNoSpecifiedTests=false
+
+      - name: Test results
+        if: env.SERVICES != '[]' && !cancelled()
+        run: |
+          for s in $(jq -r '.[]' <<< "$SERVICES"); do
+            node .github/scripts/test-summary.mjs "$s: functional tests (Failsafe + Testcontainers)" services/$s/target/failsafe-reports/TEST-*.xml
+          done
+
+      - name: Coverage summary
+        if: env.SERVICES != '[]' && !cancelled()
+        run: |
+          {
+            echo "### Line coverage (unit + functional)"
+            echo "| Service | application + domain | whole service |"
+            echo "|---|---|---|"
+            for s in $(jq -r '.[]' <<< "$SERVICES"); do
+              csv="services/$s/target/site/jacoco/jacoco.csv"
+              [ -f "$csv" ] || continue
+              awk -F, -v svc="$s" 'NR > 1 {
+                  if ($2 ~ /\.(application|domain)(\.|$)/) { m += $8; c += $9 }
+                  tm += $8; tc += $9 }
+                END { printf "| %s | %.0f%% | %.0f%% |\n", svc, 100 * c / (c + m), 100 * tc / (tc + tm) }' "$csv"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test and coverage reports
+        if: env.SERVICES != '[]' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: functional-test-reports
+          path: |
+            services/*/target/failsafe-reports/
+            services/*/target/site/jacoco/
+          if-no-files-found: ignore
+          retention-days: 14
+
   infra:
     name: Terraform (fmt + validate + test)
     needs: changes
@@ -119,13 +299,29 @@ jobs:
       # Plan-level tests with mocked providers (security, routing and secrets rules), no AWS needed.
       - name: terraform test
         run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/tftest"
           for dir in modules/*/ environments/*/; do
             [ -d "$dir/tests" ] || continue
             echo "::group::$dir"
             terraform -chdir="$dir" init -backend=false -input=false
-            terraform -chdir="$dir" test
+            terraform -chdir="$dir" test -no-color | tee "$RUNNER_TEMP/tftest/tftest-$(basename "$dir").txt"
             echo "::endgroup::"
           done
+
+      - name: Test results
+        if: always()
+        working-directory: .
+        run: node .github/scripts/test-summary.mjs "Terraform tests (plan level, mocked providers)" "$RUNNER_TEMP"/tftest/*.txt
+
+      - name: Upload test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-test-output
+          path: ${{ runner.temp }}/tftest/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Secrets in the whole git history (Gitleaks) and known vulnerabilities and leaked keys in the
   # files (Trivy). Runs on every PR, whatever changed. Reviewed false positives: .gitleaks.toml, .trivyignore.
@@ -184,7 +380,7 @@ jobs:
 
   ci-gate:
     name: ci-gate
-    needs: [changes, infra, security]
+    needs: [changes, unit-tests, functional-tests, infra, security]
     if: always()
     runs-on: ubuntu-24.04
     steps:
