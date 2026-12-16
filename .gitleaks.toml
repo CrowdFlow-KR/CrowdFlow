@@ -1,0 +1,15 @@
+# Gitleaks settings: the default rules plus reviewed false positives, matched by what they are (not by
+# commit), so they hold in any branch built from this history.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Reviewed false positives"
+regexes = [
+  # The JWT signing key is created by the tls_private_key resource at apply time; only the reference is in git.
+  '''tls_private_key\.jwt\.''',
+  # Fake password in a mocked Terraform plan test.
+  '''not-a-real-password''',
+]
+# Former ignore file, whose notes quoted the reference above.
+paths = ['''^\.gitleaksignore$''']

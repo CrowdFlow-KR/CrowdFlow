@@ -1,0 +1,315 @@
+# Continuous deployment.
+#   push to qa   -> QA, automatically.
+#   push to main -> Prod, after the reviewer approves the "production" environment; then release.yml tags
+#                   vX.Y.Z and publishes the GitHub release. main receives the system in parts (one pull
+#                   request each): until every service and the web app are there, nothing is deployed.
+#   manual run   -> QA or Prod, rebuilding every image.
+#
+# Only the images whose code changed are built. The others get the new tag pointing at the image that is
+# already deployed (an ECR retag, no build), so every service of a deployment carries the same tag:
+#   QA:   crowdflow/<service>:qa-<12-char commit>
+#   Prod: crowdflow/<service>:prod-v<version of package.json>
+# Terraform owns the task definitions: the deploy is a `terraform apply` with the new tag, followed by the
+# black-box tests (Newman) against the API Gateway of that environment.
+#
+# Secrets per environment ("qa" and "prod"): AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN
+# (Learner Lab, they expire every ~4 h). Variable per environment: TF_ACCOUNT (e.g. qa-2, prod-1).
+# Environment "production" has the required reviewer and no secrets: it is only the approval gate.
+name: Deploy
+
+on:
+  push:
+    branches: [qa, main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        options: [qa, prod]
+        default: qa
+
+# A newer push supersedes a deployment that has not started yet. A running apply is never cancelled:
+# that would leave the Terraform state locked.
+concurrency:
+  group: deploy-${{ inputs.environment || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SERVICES: '["auth","venue","alert","notification","web"]'
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-24.04
+    outputs:
+      environment: ${{ steps.meta.outputs.environment }}
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      build: ${{ steps.matrix.outputs.build }}
+      complete: ${{ steps.complete.outputs.complete }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # main is built up part by part: deploy only once the whole system is in the branch.
+      - name: Is the system complete?
+        id: complete
+        run: |
+          complete=true
+          for path in $(jq -r '.[]' <<< "$SERVICES"); do
+            [ "$path" = web ] && path=apps/web || path="services/$path"
+            [ -f "$path/Dockerfile" ] || { complete=false; echo "Missing $path: nothing to deploy yet." >> "$GITHUB_STEP_SUMMARY"; }
+          done
+          echo "complete=$complete" >> "$GITHUB_OUTPUT"
+
+      - name: Environment, version and image tag
+        id: meta
+        env:
+          INPUT_ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          environment="${INPUT_ENVIRONMENT:-$([ "$GITHUB_REF_NAME" = main ] && echo prod || echo qa)}"
+          version="$(jq -r .version package.json)"
+          if [ "$environment" = prod ]; then tag="prod-v$version"; else tag="qa-${GITHUB_SHA::12}"; fi
+          {
+            echo "environment=$environment"
+            echo "version=$version"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+          echo "### Deploying \`$tag\` to $environment" >> "$GITHUB_STEP_SUMMARY"
+
+      # On push: what changed since the previous commit of the branch. Manual run: everything.
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: github.event_name == 'push'
+        with:
+          filters: |
+            shared:
+              - 'services/pom.xml'
+              - 'services/platform-common/**'
+              - 'services/config/**'
+            auth:
+              - 'services/auth/**'
+            venue:
+              - 'services/venue/**'
+            alert:
+              - 'services/alert/**'
+            notification:
+              - 'services/notification/**'
+            web:
+              - 'apps/web/**'
+              - 'packages/**'
+              - 'pnpm-lock.yaml'
+
+      - name: Images to build
+        id: matrix
+        env:
+          CHANGED: ${{ steps.filter.outputs.changes || '[]' }}
+          SHARED: ${{ steps.filter.outputs.shared }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          if [ "$MANUAL" = true ]; then
+            build="$SERVICES"
+          elif [ "$SHARED" = true ]; then
+            build="$(jq -c --argjson changed "$CHANGED" '. as $all | ["auth","venue","alert","notification"] + ($changed | map(select(. as $s | $all | index($s)))) | unique' <<< "$SERVICES")"
+          else
+            build="$(jq -c --argjson all "$SERVICES" '[.[] | select(. as $s | $all | index($s))]' <<< "$CHANGED")"
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "Images to build: \`$build\` (the rest are retagged)" >> "$GITHUB_STEP_SUMMARY"
+
+  approval:
+    name: Approve the Prod deployment
+    needs: prepare
+    if: needs.prepare.outputs.environment == 'prod' && needs.prepare.outputs.complete == 'true'
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - run: echo "Approved by the reviewer of the production environment."
+
+  # The image registries are Terraform resources: after a destroy (every lab session ends with one) they
+  # are gone, so they are created before any image is pushed. On a live environment this is a no-op.
+  registries:
+    name: Image registries (ECR)
+    needs: [prepare, approval]
+    if: >-
+      always() && needs.prepare.result == 'success' && needs.prepare.outputs.complete == 'true' &&
+      needs.prepare.outputs.build != '[]' &&
+      (needs.approval.result == 'success' || needs.approval.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: ${{ needs.prepare.outputs.environment }}
+    env:
+      ENVIRONMENT: ${{ needs.prepare.outputs.environment }}
+      TF_ACCOUNT: ${{ vars.TF_ACCOUNT }}
+      TF_IN_AUTOMATION: 'true'
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: us-east-1
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+
+      - name: Init (S3 state if it exists, bootstrap if not)
+        run: ci/init.sh "$ENVIRONMENT" "${TF_ACCOUNT:?Set the TF_ACCOUNT variable of this environment}"
+
+      - name: Create the registries
+        run: terraform -chdir="environments/$ENVIRONMENT" apply -input=false -no-color -auto-approve -target=module.ecr
+
+  images:
+    name: ${{ matrix.service }} image
+    needs: [prepare, approval, registries]
+    if: >-
+      always() && needs.prepare.result == 'success' && needs.prepare.outputs.complete == 'true' &&
+      needs.prepare.outputs.build != '[]' && needs.registries.result == 'success' &&
+      (needs.approval.result == 'success' || needs.approval.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: ${{ needs.prepare.outputs.environment }}
+    strategy:
+      fail-fast: true
+      matrix:
+        service: ${{ fromJSON(needs.prepare.outputs.build) }}
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: us-east-1
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      # ECR tags are immutable: a tag that already exists (a re-run) is not built again.
+      - name: Tag already pushed?
+        id: exists
+        run: |
+          if aws ecr describe-images --repository-name "crowdflow/${{ matrix.service }}" --image-ids "imageTag=$TAG" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "crowdflow/${{ matrix.service }}:$TAG already exists, not rebuilt" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.exists.outputs.skip == 'false'
+
+      # The services build from services/ (shared parent POM); the web app from the repository root.
+      - uses: docker/build-push-action@v6
+        if: steps.exists.outputs.skip == 'false'
+        with:
+          context: ${{ matrix.service == 'web' && '.' || 'services' }}
+          file: ${{ matrix.service == 'web' && 'apps/web/Dockerfile' || format('services/{0}/Dockerfile', matrix.service) }}
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/crowdflow/${{ matrix.service }}:${{ env.TAG }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+            ec.edu.uce.crowdflow.service=${{ matrix.service }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  deploy:
+    name: Deploy ${{ needs.prepare.outputs.environment }}
+    needs: [prepare, approval, registries, images]
+    if: >-
+      always() && needs.prepare.result == 'success' && needs.prepare.outputs.complete == 'true' &&
+      (needs.registries.result == 'success' || needs.registries.result == 'skipped') &&
+      (needs.approval.result == 'success' || needs.approval.result == 'skipped') &&
+      (needs.images.result == 'success' || needs.images.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: ${{ needs.prepare.outputs.environment }}
+    env:
+      ENVIRONMENT: ${{ needs.prepare.outputs.environment }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      BUILT: ${{ needs.prepare.outputs.build }}
+      TF_ACCOUNT: ${{ vars.TF_ACCOUNT }}
+      TF_IN_AUTOMATION: 'true'
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: us-east-1
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+
+      - name: Init (S3 state if it exists, bootstrap if not)
+        run: ci/init.sh "$ENVIRONMENT" "${TF_ACCOUNT:?Set the TF_ACCOUNT variable of this environment}"
+
+      # Images that were not rebuilt get the new tag on the manifest that is deployed now.
+      - name: Retag unchanged images
+        run: ci/retag.sh "$TAG" "$BUILT"
+
+      - name: Terraform apply
+        run: |
+          terraform -chdir="environments/$ENVIRONMENT" plan -input=false -no-color -out=tfplan \
+            -var "image_tag=$TAG" -var "web_image_tag=$TAG" | grep -E '^(Plan:|No changes)' | tee -a "$GITHUB_STEP_SUMMARY"
+          terraform -chdir="environments/$ENVIRONMENT" apply -input=false -no-color tfplan
+
+      - name: Wait until the services are stable
+        run: |
+          cluster="$(terraform -chdir="environments/$ENVIRONMENT" output -raw ecs_cluster)"
+          aws ecs wait services-stable --cluster "$cluster" --services auth venue alert notification
+
+      - name: Black-box tests (Newman) through the API Gateway
+        run: |
+          out() { terraform -chdir="environments/$ENVIRONMENT" output -raw "$1"; }
+          api="$(out api_endpoint)"
+          admin_password="$(out admin_password)"
+          echo "::add-mask::$admin_password"
+          ci/smoke.sh "$api" "$(out admin_email)" "$admin_password" \
+            "$(terraform -chdir="environments/$ENVIRONMENT" output -json test_urls | jq -r .n8n)"
+          echo "Black-box tests passed against $api" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: newman-${{ needs.prepare.outputs.environment }}
+          path: tests/e2e/results/
+          retention-days: 30
+
+      - name: Outputs
+        run: terraform -chdir="environments/$ENVIRONMENT" output -no-color | tee -a "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Release
+    needs: [prepare, deploy]
+    if: needs.prepare.outputs.environment == 'prod' && github.ref_name == 'main' && needs.deploy.result == 'success'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
