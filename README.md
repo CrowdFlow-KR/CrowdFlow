@@ -92,8 +92,10 @@ In Git Bash on Windows, set `MSYS_NO_PATHCONV=1` before `docker run` commands.
 | `qa` | AWS QA | all checks below |
 | `main` | AWS Prod | all checks below |
 
-Every pull request runs `ci.yml` (unit + functional tests, coverage, Terraform fmt/validate/test,
-frontend typecheck/tests/build, only for the parts that changed) and `qa-tests.yml` (full stack with e2e tests in Newman and load tests in k6).
+Every pull request shows one check per kind of test: **Unit tests**, **Functional tests** (both in `ci.yml`,
+with coverage), **E2E tests** (Newman + Playwright) and **Load tests** (k6), both in `qa-tests.yml` against
+the full stack. Each check writes its results to the run summary. `ci.yml` also runs lint, Terraform
+fmt/validate/test and the security scan (Gitleaks + Trivy).
 
 Work goes `feature/CF-<ticket>-<name>` → `dev` → `qa` → `main`, always through pull requests.
 A push to `qa` deploys QA (`deploy.yml`); a push to `main` deploys Prod after the reviewer approves the
