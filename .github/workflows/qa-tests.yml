@@ -1,6 +1,9 @@
-# End-to-end (Newman) and load (k6) tests against the full stack started with docker compose:
-# auth, venue, PostgreSQL, Kafka and n8n. Runs on every pull request, so each promotion
-# (feature -> dev -> qa -> main) is checked with the four kinds of tests.
+# End-to-end and load tests against the full stack started with docker compose: auth, venue, alert,
+# notification, PostgreSQL, Kafka and n8n. Runs on every pull request, so each promotion
+# (feature -> dev -> qa -> main) is checked with the four kinds of tests. Each is one check:
+#   "E2E tests"   Newman (API, one suite per request) and Playwright (browser) on the same stack.
+#   "Load tests"  k6 on its own stack, so the load does not disturb the E2E results.
+# Until the services exist in the branch there is no stack to test: the job passes with a notice.
 name: E2E and load tests
 
 on:
@@ -16,21 +19,129 @@ permissions:
   contents: read
 
 jobs:
-  e2e-and-load:
-    name: E2E (Newman) and load (k6)
+  e2e-tests:
+    name: E2E tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is there a stack to test?
+        id: stack
+        run: |
+          api=false; browser=false
+          if [ -f docker-compose.yml ] && [ -d services/auth ]; then api=true; fi
+          if [ "$api" = true ] && [ -d apps/web/e2e ] && [ -d services/alert ] && [ -d services/notification ]; then browser=true; fi
+          echo "api=$api" >> "$GITHUB_OUTPUT"
+          echo "browser=$browser" >> "$GITHUB_OUTPUT"
+          [ "$api" = true ] || echo "No services in this branch yet: E2E tests skipped." >> "$GITHUB_STEP_SUMMARY"
+          [ "$api" = false ] || [ "$browser" = true ] || echo "No browser tests or no full stack yet: Playwright skipped." >> "$GITHUB_STEP_SUMMARY"
+
+      # Throwaway secrets for this run only: nothing to store in GitHub.
+      - name: Create .env
+        if: steps.stack.outputs.api == 'true'
+        run: |
+          admin_password="$(openssl rand -hex 16)"
+          echo "::add-mask::$admin_password"
+          {
+            echo "POSTGRES_PASSWORD=crowdflow"
+            echo "ADMIN_EMAIL=admin@crowdflow.local"
+            echo "ADMIN_PASSWORD=$admin_password"
+            echo "N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)"
+          } > .env
+          echo "ADMIN_PASSWORD=$admin_password" >> "$GITHUB_ENV"
+          mkdir -p tests/e2e/results
+
+      # The stack builds in the background while the web app and the browser are prepared.
+      - name: Start the stack
+        if: steps.stack.outputs.api == 'true'
+        run: docker compose up -d --build
+
+      - uses: pnpm/action-setup@v4
+        if: steps.stack.outputs.browser == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.stack.outputs.browser == 'true'
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Build the web app for the local stack
+        id: web
+        if: steps.stack.outputs.browser == 'true'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm turbo run build --filter=@crowdflow/web
+          pnpm --filter @crowdflow/web exec playwright install --with-deps chromium
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+          VITE_AUTH_URL: http://localhost:8081
+          VITE_VENUE_URL: http://localhost:8082
+          VITE_ALERT_URL: http://localhost:8084
+
+      - name: Wait for the stack
+        id: up
+        if: steps.stack.outputs.api == 'true'
+        run: docker compose up -d --wait --wait-timeout 300
+
+      - name: API E2E (Newman)
+        if: steps.up.outcome == 'success' && !cancelled()
+        run: |
+          docker run --rm --network host -v "$PWD/tests/e2e:/etc/newman" postman/newman:6.1.3-alpine \
+            run CrowdFlow.postman_collection.json -e CrowdFlow-Local.postman_environment.json \
+            --env-var "adminPassword=$ADMIN_PASSWORD" \
+            --reporters cli,junit --reporter-junit-export results/newman.xml
+
+      - name: API E2E results
+        if: steps.up.outcome == 'success' && !cancelled()
+        run: node .github/scripts/test-summary.mjs "API E2E tests (Newman, one suite per request)" tests/e2e/results/newman.xml
+
+      # Runs even when Newman failed, so both results show on the pull request.
+      - name: Browser E2E (Playwright)
+        if: steps.up.outcome == 'success' && steps.web.outcome == 'success' && !cancelled()
+        run: pnpm --filter @crowdflow/web run e2e
+        env:
+          ADMIN_EMAIL: admin@crowdflow.local
+
+      - name: Browser E2E results
+        if: steps.up.outcome == 'success' && steps.web.outcome == 'success' && !cancelled()
+        run: node .github/scripts/test-summary.mjs "Browser E2E tests (Playwright)" apps/web/e2e-report/junit.xml
+
+      - name: Service logs
+        if: steps.stack.outputs.api == 'true' && failure()
+        run: docker compose logs --no-color > compose.log && tail -n 300 compose.log
+
+      - name: Upload reports
+        if: steps.stack.outputs.api == 'true' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-test-reports
+          path: |
+            tests/e2e/results/
+            apps/web/e2e-report/
+            apps/web/test-results/
+            compose.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Stop the stack
+        if: steps.stack.outputs.api == 'true' && !cancelled()
+        run: docker compose down -v
+
+  load-tests:
+    name: Load tests
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      # Throwaway secrets for this run only: nothing to store in GitHub.
-      # Until the services exist in the branch there is no stack to test: the job passes with a notice.
       - name: Is there a stack to test?
         id: stack
         run: |
           if [ -f docker-compose.yml ] && [ -d services/auth ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
-          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "No services in this branch yet: E2E and load tests skipped." >> "$GITHUB_STEP_SUMMARY"; fi
+          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "No services in this branch yet: load tests skipped." >> "$GITHUB_STEP_SUMMARY"; fi
 
+      # Throwaway secrets for this run only: nothing to store in GitHub.
       - name: Create .env
         if: steps.stack.outputs.ready == 'true'
         run: |
@@ -43,40 +154,28 @@ jobs:
             echo "N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)"
           } > .env
           echo "ADMIN_PASSWORD=$admin_password" >> "$GITHUB_ENV"
-          mkdir -p tests/e2e/results tests/load/results
-          chmod 777 tests/e2e/results tests/load/results # the k6 image does not run as root
+          mkdir -p tests/load/results
+          chmod 777 tests/load/results # the k6 image does not run as root
 
       - name: Start the stack
         if: steps.stack.outputs.ready == 'true'
         run: docker compose up -d --build --wait --wait-timeout 300
 
-      - name: E2E tests (Newman)
-        if: steps.stack.outputs.ready == 'true'
-        run: |
-          docker run --rm --network host -v "$PWD/tests/e2e:/etc/newman" postman/newman:6.1.3-alpine \
-            run CrowdFlow.postman_collection.json -e CrowdFlow-Local.postman_environment.json \
-            --env-var "adminPassword=$ADMIN_PASSWORD" \
-            --reporters cli,junit --reporter-junit-export results/newman.xml
-
-      - name: E2E test results
-        if: steps.stack.outputs.ready == 'true' && !cancelled()
-        run: node .github/scripts/test-summary.mjs "E2E tests (Newman, one suite per request)" tests/e2e/results/newman.xml
-
-      - name: Load test, venue reads (k6)
+      - name: Venue reads (k6)
         if: steps.stack.outputs.ready == 'true'
         run: |
           [ -f tests/load/venue-read.js ] && [ -d services/venue ] || { echo "No venue-read.js or venue service yet: skipped."; exit 0; }
           docker run --rm --network host -v "$PWD/tests/load:/scripts" -e ADMIN_PASSWORD \
             grafana/k6:2.4.0 run --no-color --summary-export=/scripts/results/venue-read.json /scripts/venue-read.js
 
-      - name: Load test, crowd alerts (k6)
+      - name: Crowd alerts (k6)
         if: steps.stack.outputs.ready == 'true'
         run: |
           [ -f tests/load/alert-occupancy.js ] && [ -d services/alert ] || { echo "No alert-occupancy.js or alert service yet: skipped."; exit 0; }
           docker run --rm --network host -v "$PWD/tests/load:/scripts" -e ADMIN_PASSWORD \
             grafana/k6:2.4.0 run --no-color --summary-export=/scripts/results/alert-occupancy.json /scripts/alert-occupancy.js
 
-      - name: Load test, login (k6)
+      - name: Login (k6)
         if: steps.stack.outputs.ready == 'true'
         run: |
           [ -f tests/load/auth-login.js ] && [ -d services/auth ] || { echo "No auth-login.js or auth service yet: skipped."; exit 0; }
@@ -87,7 +186,7 @@ jobs:
         if: steps.stack.outputs.ready == 'true' && !cancelled()
         run: |
           {
-            echo "### Load tests"
+            echo "### Load tests (k6)"
             echo "| Script | Requests | Errors | p(95) |"
             echo "|---|---|---|---|"
             for f in tests/load/results/*.json; do
@@ -98,109 +197,16 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Service logs
-        if: steps.stack.outputs.ready == 'true' && (failure())
+        if: steps.stack.outputs.ready == 'true' && failure()
         run: docker compose logs --no-color > compose.log && tail -n 300 compose.log
 
       - name: Upload reports
         if: steps.stack.outputs.ready == 'true' && !cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: qa-test-reports
+          name: load-test-reports
           path: |
-            tests/e2e/results/
             tests/load/results/
-            compose.log
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Stop the stack
-        if: steps.stack.outputs.ready == 'true' && !cancelled()
-        run: docker compose down -v
-
-  playwright:
-    name: Frontend - Playwright E2E
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-
-      # Until the services exist in the branch there is no stack to test: the job passes with a notice.
-      - name: Is there a stack to test?
-        id: stack
-        run: |
-          if [ -d apps/web/e2e ] && [ -d services/alert ] && [ -d services/notification ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
-          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "No browser tests or no full stack in this branch yet: Playwright skipped." >> "$GITHUB_STEP_SUMMARY"; fi
-
-      - name: Create .env
-        if: steps.stack.outputs.ready == 'true'
-        run: |
-          admin_password="$(openssl rand -hex 16)"
-          echo "::add-mask::$admin_password"
-          {
-            echo "POSTGRES_PASSWORD=crowdflow"
-            echo "ADMIN_EMAIL=admin@crowdflow.local"
-            echo "ADMIN_PASSWORD=$admin_password"
-            echo "N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)"
-          } > .env
-          echo "ADMIN_PASSWORD=$admin_password" >> "$GITHUB_ENV"
-
-      # The stack builds in the background while the web app and the browser are prepared.
-      - name: Start the stack
-        if: steps.stack.outputs.ready == 'true'
-        run: docker compose up -d --build
-
-      - uses: pnpm/action-setup@v4
-        if: steps.stack.outputs.ready == 'true'
-
-      - uses: actions/setup-node@v4
-        if: steps.stack.outputs.ready == 'true'
-        with:
-          node-version: '22'
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-        if: steps.stack.outputs.ready == 'true'
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-
-      - name: Build the web app for the local stack
-        if: steps.stack.outputs.ready == 'true'
-        run: pnpm turbo run build --filter=@crowdflow/web
-        env:
-          VITE_AUTH_URL: http://localhost:8081
-          VITE_VENUE_URL: http://localhost:8082
-          VITE_ALERT_URL: http://localhost:8084
-
-      - name: Install Chromium
-        if: steps.stack.outputs.ready == 'true'
-        run: pnpm --filter @crowdflow/web exec playwright install --with-deps chromium
-
-      - name: Wait for the stack
-        if: steps.stack.outputs.ready == 'true'
-        run: docker compose up -d --wait --wait-timeout 300
-
-      - name: Playwright
-        if: steps.stack.outputs.ready == 'true'
-        run: pnpm --filter @crowdflow/web run e2e
-        env:
-          ADMIN_EMAIL: admin@crowdflow.local
-
-      - name: Browser test results
-        if: steps.stack.outputs.ready == 'true' && !cancelled()
-        run: node .github/scripts/test-summary.mjs "Browser E2E tests (Playwright)" apps/web/e2e-report/junit.xml
-
-      - name: Service logs
-        if: steps.stack.outputs.ready == 'true' && (failure())
-        run: docker compose logs --no-color > compose.log && tail -n 300 compose.log
-
-      - name: Upload report
-        if: steps.stack.outputs.ready == 'true' && !cancelled()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: |
-            apps/web/e2e-report/
-            apps/web/test-results/
             compose.log
           if-no-files-found: ignore
           retention-days: 14

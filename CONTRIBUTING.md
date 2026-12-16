@@ -43,15 +43,15 @@ acceptance criteria and the test, log line and metric that prove each one.
 
 - Title in Conventional Commits form with the Jira key.
 - Body: what changed, how it was tested, the Jira keys and the file count.
-- The `ci-gate` check must be green. Pull requests to `main` need the reviewer's approval.
+- The `ci-gate`, `Unit tests`, `Functional tests`, `E2E tests` and `Load tests` checks must be green. Pull requests to `main` need the reviewer's approval.
 - Add a line under `## [Unreleased]` in `CHANGELOG.md`.
 
 ## Pipelines
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | pull request to `dev`, `qa`, `main` | Only what changed: Checkstyle/ESLint, unit + functional tests (JaCoCo ≥ 70 %), Terraform fmt/validate/test, SonarQube. `ci-gate` is the required check |
-| `qa-tests.yml` | pull request | Black-box (Newman) and load (k6) tests against docker compose |
+| `ci.yml` | pull request to `dev`, `qa`, `main` | Only what changed: Checkstyle/ESLint, the **Unit tests** check (Surefire + Vitest/Jest), the **Functional tests** check (Failsafe + Testcontainers, JaCoCo ≥ 70 % of unit + functional), Terraform fmt/validate/test, SonarQube, security scan. `ci-gate` sums them up |
+| `qa-tests.yml` | pull request | The **E2E tests** check (Newman + Playwright) and the **Load tests** check (k6), each on its own docker compose stack |
 | `infra.yml` | pull request to `qa` touching infra; manual | Terraform plan against QA; manual plan/apply of QA or Prod |
 | `deploy.yml` | push to `qa` / `main`; manual | Build the changed images (`qa-<sha>` / `prod-vX.Y.Z`), retag the rest, `terraform apply`, Newman through the API Gateway. Prod waits for approval |
 | `release.yml` | called by `deploy.yml` after Prod | Tag `vX.Y.Z` and publish the GitHub release from `CHANGELOG.md` |
@@ -64,7 +64,7 @@ acceptance criteria and the test, log line and metric that prove each one.
    (`qa-2`, `prod-1`, ...), `API_URL` (`terraform output api_endpoint`) and optionally `ARTIFACTS_BUCKET`.
 2. **Environment `production`**: no secrets, one required reviewer (the professor). It is the approval
    gate of every Prod deployment and Prod apply.
-3. **Branch protection** on `main` and `qa`: pull request required, the `ci-gate` check required, no
+3. **Branch protection** on `main` and `qa`: pull request required, the `ci-gate`, `Unit tests`, `Functional tests`, `E2E tests` and `Load tests` checks required, no
    force pushes. On `main` also one approving review.
 4. Optional: repository secrets `SONAR_HOST_URL` and `SONAR_TOKEN` to turn the SonarQube analysis on.
 
