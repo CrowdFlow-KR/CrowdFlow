@@ -88,6 +88,28 @@ jobs:
           echo "services=$services" >> "$GITHUB_OUTPUT"
           echo "Services to build: $services" >> "$GITHUB_STEP_SUMMARY"
 
+  lint-services:
+    name: Lint services (Checkstyle)
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: services/**/pom.xml
+      - name: Checkstyle
+        run: |
+          modules="platform-common,$(jq -r 'join(",")' <<< '${{ needs.changes.outputs.services }}')"
+          mvn -B -ntp -s config/maven-settings.xml -pl "$modules" checkstyle:check
+
   # *Test.java (Surefire) of every changed service and platform-common, and the frontend unit tests
   # (Vitest + Jest). The JaCoCo data is handed to "Functional tests", which checks the coverage of both.
   unit-tests:
@@ -380,7 +402,7 @@ jobs:
 
   ci-gate:
     name: ci-gate
-    needs: [changes, unit-tests, functional-tests, infra, security]
+    needs: [changes, lint-services, unit-tests, functional-tests, infra, security]
     if: always()
     runs-on: ubuntu-24.04
     steps:
