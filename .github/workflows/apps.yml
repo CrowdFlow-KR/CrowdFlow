@@ -1,0 +1,173 @@
+# Installable apps for QA (push to qa) and Prod (manual run after the release), pointed at that environment's
+# API Gateway:
+#   web build (zip), desktop installers (.exe on Windows, .dmg on macOS) and the Android APK.
+# Every artifact is kept in the workflow run and, when the environment has an ARTIFACTS_BUCKET variable,
+# copied to s3://<bucket>/<version>/<commit>/.
+#
+# Variables per environment ("qa" and "prod"): API_URL (the API Gateway endpoint, from `terraform output
+# api_endpoint`) and optionally ARTIFACTS_BUCKET. Secrets: the same AWS_* lab credentials as deploy.yml.
+name: Apps
+
+on:
+  push:
+    branches: [qa]
+    paths:
+      - 'apps/**'
+      - 'packages/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/apps.yml'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        options: [qa, prod]
+        default: qa
+
+concurrency:
+  group: apps-${{ inputs.environment || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  ENVIRONMENT: ${{ inputs.environment || (github.ref_name == 'main' && 'prod' || 'qa') }}
+  ELECTRON_CACHE: ${{ github.workspace }}/.cache/electron
+
+jobs:
+  web:
+    name: Web build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      # The web app calls the API on its own origin (the API Gateway serves both).
+      - run: pnpm turbo run build --filter=@crowdflow/web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crowdflow-web-${{ env.ENVIRONMENT }}
+          path: apps/web/dist/
+          retention-days: 30
+
+  desktop:
+    name: Desktop installer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    environment: ${{ inputs.environment || (github.ref_name == 'main' && 'prod' || 'qa') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            pattern: apps/desktop/release/*.exe
+          - os: macos-latest
+            pattern: apps/desktop/release/*.dmg
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Package
+        env:
+          VITE_AUTH_URL: ${{ vars.API_URL }}
+          VITE_VENUE_URL: ${{ vars.API_URL }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false' # unsigned: no code-signing certificate in the course
+        run: |
+          pnpm turbo run build --filter=@crowdflow/desktop^...
+          pnpm --filter @crowdflow/desktop run package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crowdflow-desktop-${{ env.ENVIRONMENT }}-${{ runner.os }}
+          path: ${{ matrix.pattern }}
+          if-no-files-found: error
+          retention-days: 30
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: ${{ inputs.environment || (github.ref_name == 'main' && 'prod' || 'qa') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: pnpm turbo run build --filter=@crowdflow/mobile^...
+      # Generates the native Android project, then builds a release APK (signed with the debug key of the
+      # generated project: enough to install it on a phone for the demo, not for the Play Store).
+      - name: Build the APK
+        working-directory: apps/mobile
+        env:
+          EXPO_PUBLIC_AUTH_URL: ${{ vars.API_URL }}
+          EXPO_PUBLIC_VENUE_URL: ${{ vars.API_URL }}
+          NODE_ENV: production
+        run: |
+          pnpm exec expo prebuild --platform android --no-install --clean
+          cd android && ./gradlew --no-daemon assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crowdflow-android-${{ env.ENVIRONMENT }}
+          path: apps/mobile/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish to S3
+    needs: [web, desktop, android]
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment || (github.ref_name == 'main' && 'prod' || 'qa') }}
+    env:
+      BUCKET: ${{ vars.ARTIFACTS_BUCKET }}
+    steps:
+      - name: Bucket configured?
+        id: bucket
+        run: |
+          if [ -z "$BUCKET" ]; then
+            echo "::warning::No ARTIFACTS_BUCKET variable in $ENVIRONMENT: the artifacts stay in this workflow run only."
+            echo "set=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "set=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.bucket.outputs.set == 'true'
+      - uses: actions/download-artifact@v4
+        if: steps.bucket.outputs.set == 'true'
+        with:
+          path: artifacts
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.bucket.outputs.set == 'true'
+        with:
+          aws-region: us-east-1
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+      - name: Upload
+        if: steps.bucket.outputs.set == 'true'
+        run: |
+          prefix="s3://$BUCKET/$(jq -r .version package.json)/${GITHUB_SHA::12}"
+          aws s3 cp artifacts "$prefix" --recursive
+          {
+            echo "### Artifacts in $prefix"
+            aws s3 ls "$prefix/" --recursive --human-readable
+          } >> "$GITHUB_STEP_SUMMARY"
