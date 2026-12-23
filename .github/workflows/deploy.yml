@@ -67,8 +67,10 @@ jobs:
           done
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
 
+      # Skipped until then: package.json (the version) arrives with the frontend, so reading it would fail.
       - name: Environment, version and image tag
         id: meta
+        if: steps.complete.outputs.complete == 'true'
         env:
           INPUT_ENVIRONMENT: ${{ inputs.environment }}
         run: |
@@ -85,7 +87,7 @@ jobs:
       # On push: what changed since the previous commit of the branch. Manual run: everything.
       - uses: dorny/paths-filter@v3
         id: filter
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && steps.complete.outputs.complete == 'true'
         with:
           filters: |
             shared:
@@ -107,6 +109,7 @@ jobs:
 
       - name: Images to build
         id: matrix
+        if: steps.complete.outputs.complete == 'true'
         env:
           CHANGED: ${{ steps.filter.outputs.changes || '[]' }}
           SHARED: ${{ steps.filter.outputs.shared }}
